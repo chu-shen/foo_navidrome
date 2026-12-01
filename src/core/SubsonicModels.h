@@ -39,9 +39,12 @@ struct Song {
     std::string coverArtId;
     std::string suffix;
     std::string path;
-    int    track    = 0;
-    int    year     = 0;
-    double duration = 0.0;
+    int    track           = 0;
+    int    year            = 0;
+    int    cueTrack        = 0;
+    int64_t cueStartSample = 0;
+    int64_t cueEndSample   = 0;
+    double duration        = 0.0;
     bool   starred  = false;
     int    rating   = 0;
     TrackTags tags;
