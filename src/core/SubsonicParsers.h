@@ -111,6 +111,9 @@ inline Song parseSong(const json::Value& s) {
     so.path       = jStr(s, "path");
     so.track      = jInt(s, "track");
     so.year       = jInt(s, "year");
+    so.cueTrack       = jInt(s, "cueTrack");
+    so.cueStartSample = jLong(s, "cueStartSample");
+    so.cueEndSample   = jLong(s, "cueEndSample");
     so.duration   = jDouble(s, "duration");
     so.starred    = jFlag(s, "starred");
     so.rating     = jInt(s, "userRating");

@@ -15,6 +15,8 @@
 #include "SubsonicModels.h"
 #include "SubsonicErrors.h"
 #include "TrackUri.h"
+#include "LocalPaths.h"
+#include "CueRange.h"
 #include "LibraryFilter.h"
 #include "Json.h"
 #include "SubsonicParsers.h"

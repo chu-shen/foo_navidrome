@@ -5,6 +5,7 @@
 #include <SDK/file_info.h>
 #include <SDK/audio_chunk.h>
 #include <SDK/abort_callback.h>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -31,6 +32,8 @@ private:
     void applyOutgoingMix();
     bool openCached(abort_callback& abort);
     bool openLocal(abort_callback& abort);
+    void applyLocalCueRange(int64_t startSample, int64_t endSample, abort_callback& abort);
+    double playableTrackLength() const;
     void captureStreamInfo(abort_callback& abort);
 
     TrackURI                     m_track;
@@ -38,6 +41,10 @@ private:
     bool                         m_seekByReopen = false;
     double                       m_skipSeconds = 0.0;
     double                       m_position = 0.0;
+    bool                         m_cueActive = false;
+    double                       m_cueStart = 0.0;
+    double                       m_cueEnd = 0.0;
+    double                       m_cueLength = 0.0;
     bool                         m_rampIn = true;
     bool                         m_rampOut = true;
     bool                         m_mixOut = false;

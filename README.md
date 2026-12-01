@@ -307,6 +307,19 @@ On macOS a mapping looks like `/music=/Volumes/Music`. If the log says the serve
 sent no real path, **Report Real Path** is still off for the `foo_navidrome`
 player.
 
+#### CUE sheets
+
+An album that the server splits from a single-file CUE sheet plays from the
+right offset: the component reads the track's `cueStartSample` and
+`cueEndSample` from the server (the OpenSubsonic `cueSheet` extension) and opens
+the mapped file there, so every track plays exactly its own range and ends where
+the next one begins, without a gap or a fade. The boundaries come from the
+server's own sample offsets, so a track follows the CUE grid instead of a
+millisecond-rounded cut. A CUE track does not play from an offline copy, because
+that copy is the whole album image: it plays from the local file, and streams
+when that file is missing. A server that does not report those fields treats the
+album as one file, and each of its tracks starts at the beginning.
+
 ### Usage
 
 Three ways to open the browser:

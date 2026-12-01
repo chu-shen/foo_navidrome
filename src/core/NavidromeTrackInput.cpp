@@ -11,6 +11,7 @@
 #include "SubsonicTypes.h"
 #include "NavidromeSettings.h"
 #include "LocalPaths.h"
+#include "CueRange.h"
 #include "NavidromeOfflineCache.h"
 #include "NavidromeSmartFade.h"
 #include <SDK/cfg_var.h>
@@ -81,12 +82,19 @@ bool navidrome::applyPlayStats(file_info& info, const PlayStats& plays) {
 
 namespace {
 
+struct ServerTrackInfo {
+    std::string path;
+    int cueTrack = 0;
+    int64_t cueStartSample = 0;
+    int64_t cueEndSample = 0;
+};
+
 std::mutex g_serverPathMutex;
-std::unordered_map<std::string, std::string> g_serverPaths;
+std::unordered_map<std::string, ServerTrackInfo> g_serverPaths;
 std::string g_serverPathsForUrl;
 std::once_flag g_localGetSongWarned;
 
-std::string serverPathForTrack(const std::string& id) {
+ServerTrackInfo serverTrackFor(const std::string& id) {
     const std::string serverUrl = navidrome::cfg_server_url.get().c_str();
     {
         std::lock_guard<std::mutex> lock(g_serverPathMutex);
@@ -105,10 +113,15 @@ std::string serverPathForTrack(const std::string& id) {
         });
         return {};
     }
-    if (!navidrome::isAbsoluteServerPath(song.path)) return song.path;
+    ServerTrackInfo info;
+    info.path = song.path;
+    if (!navidrome::isAbsoluteServerPath(song.path)) return info;
+    info.cueTrack = song.cueTrack;
+    info.cueStartSample = song.cueStartSample;
+    info.cueEndSample = song.cueEndSample;
     std::lock_guard<std::mutex> lock(g_serverPathMutex);
-    g_serverPaths[id] = song.path;
-    return song.path;
+    g_serverPaths[id] = info;
+    return info;
 }
 
 bool usesWindowsPaths() {
@@ -126,12 +139,18 @@ std::string localFileName(const std::string& path) {
 
 std::once_flag g_localNoMappings;
 std::once_flag g_localNoPath;
+std::once_flag g_localCueCachedNote;
 std::mutex g_unmappedRootsMutex;
 std::unordered_set<std::string> g_unmappedRoots;
 
 bool firstUnmappedRoot(const std::string& root) {
     std::lock_guard<std::mutex> lock(g_unmappedRootsMutex);
     return g_unmappedRoots.insert(root).second;
+}
+
+bool localPlaybackRequested() {
+    return navidrome::cfg_local_playback.get()
+        && !navidrome::parsePathMappings(navidrome::cfg_local_paths.get().c_str()).empty();
 }
 
 }
@@ -142,6 +161,10 @@ void navidrome::TrackDecoder::open(const TrackURI& track, unsigned flags, abort_
     m_seekByReopen = false;
     m_skipSeconds = 0.0;
     m_position = 0.0;
+    m_cueActive = false;
+    m_cueStart = 0.0;
+    m_cueEnd = 0.0;
+    m_cueLength = 0.0;
     m_rampIn = true;
     m_rampOut = true;
     m_mixOut = false;
@@ -153,7 +176,14 @@ void navidrome::TrackDecoder::open(const TrackURI& track, unsigned flags, abort_
             m_rampIn = false;
         }
     }
-    if (!openCached(abort)) {
+    const ServerTrackInfo serverTrack = localPlaybackRequested() ? serverTrackFor(m_track.id) : ServerTrackInfo{};
+    const bool cueTrack = serverTrack.cueTrack > 0;
+    if (cueTrack) {
+        std::call_once(g_localCueCachedNote, [] {
+            NAVIDROME_NOTE("Input", "local playback: CUE tracks skip the offline copy and stream when the local file is missing");
+        });
+    }
+    if (cueTrack || !openCached(abort)) {
         if (!openLocal(abort)) {
             openAt(0.0, abort);
             if (!m_decoder->can_seek()) {
@@ -166,8 +196,9 @@ void navidrome::TrackDecoder::open(const TrackURI& track, unsigned flags, abort_
     if (m_track.clipStart > 0.0) {
         NAVIDROME_LOG("Input", "id=" + m_track.id + " clip " + std::to_string(m_track.clipStart) + "s.."
                       + (m_track.clipEnd > 0.0 ? std::to_string(m_track.clipEnd) + "s" : std::string("end")));
-        if (m_decoder->can_seek() || m_seekByReopen) seekAbsolute(m_track.clipStart, abort);
-        else { m_skipSeconds = m_track.clipStart; m_position = m_track.clipStart; }
+        const double from = m_track.clipStart + m_cueStart;
+        if (m_decoder->can_seek() || m_seekByReopen) seekAbsolute(from, abort);
+        else { m_skipSeconds = from; m_position = from; }
     }
 }
 
@@ -201,7 +232,8 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
         });
         return false;
     }
-    const std::string serverPath = serverPathForTrack(m_track.id);
+    const ServerTrackInfo serverTrack = serverTrackFor(m_track.id);
+    const std::string& serverPath = serverTrack.path;
     if (!isAbsoluteServerPath(serverPath)) {
         std::call_once(g_localNoPath, [&serverPath] {
             NAVIDROME_WARN("Input", "local playback: the server sent no real path (\"" + serverPath
@@ -227,6 +259,8 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
         decoder->initialize(0, m_flags, abort);
         m_decoder = decoder;
         captureStreamInfo(abort);
+        if (serverTrack.cueTrack > 0)
+            applyLocalCueRange(serverTrack.cueStartSample, serverTrack.cueEndSample, abort);
     } catch (const exception_aborted&) {
         throw;
     } catch (const std::exception& e) {
@@ -237,6 +271,47 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
     if (!m_decoder->can_seek()) NAVIDROME_WARN("Input", "id=" + m_track.id + " local file is not seekable");
     NAVIDROME_LOG("Input", "id=" + m_track.id + " playing local file " + localFileName(localPath));
     return true;
+}
+
+void navidrome::TrackDecoder::applyLocalCueRange(int64_t startSample, int64_t endSample, abort_callback& abort) {
+    int decoderRate = 0;
+    for (const auto& kv : m_streamInfo)
+        if (kv.first == "samplerate") decoderRate = std::atoi(kv.second.c_str());
+    const int serverRate = m_track.tags.sampleRate;
+    const int rate = serverRate > 0 ? serverRate : decoderRate;
+    if (serverRate > 0 && decoderRate > 0 && serverRate != decoderRate) {
+        NAVIDROME_WARN("Input", "id=" + m_track.id + " cue offsets assume " + std::to_string(serverRate)
+                       + " Hz but the local file is " + std::to_string(decoderRate)
+                       + " Hz; the mapped file may not be the one the server scanned");
+    }
+    const CueRange range = cueRangeFromSamples(startSample, endSample, rate);
+    if (!range.valid) {
+        NAVIDROME_WARN("Input", "id=" + m_track.id + " cue track " + std::to_string(startSample) + ".."
+                       + std::to_string(endSample) + " samples has no usable range (samplerate="
+                       + std::to_string(rate) + "), playing the whole file");
+        return;
+    }
+    const bool seekable = m_decoder->can_seek();
+    if (seekable) m_decoder->seek(range.start, abort);
+    m_cueActive = true;
+    m_cueStart = range.start;
+    m_cueEnd = range.end;
+    m_cueLength = m_cueEnd > 0.0 ? m_cueEnd - m_cueStart : m_track.duration;
+    m_position = m_cueStart;
+    if (!seekable) m_skipSeconds = m_cueStart;
+    NAVIDROME_LOG("Input", "id=" + m_track.id + " local cue track " + std::to_string(startSample) + ".."
+                  + std::to_string(endSample) + " samples = " + std::to_string(m_cueStart) + "s.."
+                  + (m_cueEnd > 0.0 ? std::to_string(m_cueEnd) + "s" : std::string("end"))
+                  + " at " + std::to_string(rate) + " Hz");
+}
+
+double navidrome::TrackDecoder::playableTrackLength() const {
+    double length = playableLength(m_track);
+    if (m_cueActive && m_cueLength > 0.0) {
+        length = m_cueLength - m_track.clipStart;
+        if (length < 0.0) length = 0.0;
+    }
+    return length;
 }
 
 void navidrome::TrackDecoder::openAt(double offsetSeconds, abort_callback& abort) {
@@ -328,32 +403,41 @@ void navidrome::TrackDecoder::applyOutgoingMix() {
 
 bool navidrome::TrackDecoder::clipChunk(audio_chunk& chunk) {
     applyOutgoingMix();
-    if (!isClipped(m_track)) return true;
-    const double start = m_position;
     const unsigned rate = chunk.get_srate();
     if (rate == 0) return true;
-    if (m_track.clipEnd > 0.0) {
-        if (start >= m_track.clipEnd) return false;
-        const double room = (m_track.clipEnd - start) * rate;
+    const double start = m_position;
+    const double trackTime = start - m_cueStart;
+    double end = 0.0;
+    if (m_track.clipEnd > 0.0) end = m_track.clipEnd;
+    if (m_cueActive && m_cueEnd > 0.0) {
+        const double cueEndTrack = m_cueEnd - m_cueStart;
+        if (end == 0.0 || cueEndTrack < end) end = cueEndTrack;
+    }
+    const bool clipped = end > 0.0;
+    if (clipped) {
+        if (trackTime >= end) return false;
+        const double room = (end - trackTime) * rate;
         if (room < static_cast<double>(chunk.get_sample_count()))
             chunk.set_sample_count(static_cast<t_size>(room));
     }
     const t_size frames = chunk.get_sample_count();
     const unsigned channels = chunk.get_channels();
     m_position = start + static_cast<double>(frames) / rate;
-    if (clipGain(m_track, start, m_rampIn, m_rampOut) >= 1.0 && clipGain(m_track, m_position, m_rampIn, m_rampOut) >= 1.0)
+    if (!isClipped(m_track)) return clipped ? frames > 0 : true;
+    const double trackEnd = trackTime + static_cast<double>(frames) / rate;
+    if (clipGain(m_track, trackTime, m_rampIn, m_rampOut) >= 1.0 && clipGain(m_track, trackEnd, m_rampIn, m_rampOut) >= 1.0)
         return frames > 0;
     audio_sample* data = chunk.get_data();
     for (t_size f = 0; f < frames; ++f) {
         const auto gain = static_cast<audio_sample>(
-            clipGain(m_track, start + static_cast<double>(f) / rate, m_rampIn, m_rampOut));
+            clipGain(m_track, trackTime + static_cast<double>(f) / rate, m_rampIn, m_rampOut));
         for (unsigned c = 0; c < channels; ++c) data[f * channels + c] *= gain;
     }
     return frames > 0;
 }
 
 void navidrome::TrackDecoder::seek(double seconds, abort_callback& abort) {
-    seekAbsolute(seconds + m_track.clipStart, abort);
+    seekAbsolute(seconds + m_track.clipStart + m_cueStart, abort);
 }
 
 void navidrome::TrackDecoder::seekAbsolute(double seconds, abort_callback& abort) {
@@ -378,6 +462,11 @@ bool navidrome::TrackDecoder::canSeek() {
 
 bool navidrome::TrackDecoder::getDynamicInfo(file_info& out, double& delta) {
     bool changed = m_decoder.is_valid() && m_decoder->get_dynamic_info(out, delta);
+    const double length = playableTrackLength();
+    if ((m_cueActive || isClipped(m_track)) && length > 0.0 && out.get_length() != length) {
+        out.set_length(length);
+        changed = true;
+    }
     if (m_streamInfoPending) {
         m_streamInfoPending = false;
         for (const auto& kv : m_streamInfo) {
@@ -392,8 +481,8 @@ bool navidrome::TrackDecoder::getDynamicInfo(file_info& out, double& delta) {
 
 bool navidrome::TrackDecoder::getDynamicInfoTrack(file_info& out, double& delta) {
     if (!m_decoder.is_valid() || !m_decoder->get_dynamic_info_track(out, delta)) return false;
-    const double length = playableLength(m_track);
-    if ((isClipped(m_track) || out.get_length() <= 0) && length > 0) out.set_length(length);
+    const double length = playableTrackLength();
+    if ((isClipped(m_track) || m_cueActive || out.get_length() <= 0) && length > 0) out.set_length(length);
     return true;
 }
 
