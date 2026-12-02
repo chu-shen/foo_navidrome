@@ -39,6 +39,9 @@ struct Song {
     std::string coverArtId;
     std::string suffix;
     std::string path;
+    // Set when path names the archive that holds the track, which the server sends because a
+    // member has no path of its own. Empty for ordinary files.
+    std::string archiveMember;
     int    track           = 0;
     int    year            = 0;
     int    cueTrack        = 0;
