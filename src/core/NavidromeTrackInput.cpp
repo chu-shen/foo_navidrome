@@ -86,6 +86,7 @@ namespace {
 
 struct ServerTrackInfo {
     std::string path;
+    std::string archiveMember;
     int cueTrack = 0;
     int64_t cueStartSample = 0;
     int64_t cueEndSample = 0;
@@ -118,6 +119,7 @@ ServerTrackInfo serverTrackFor(const std::string& id) {
     ServerTrackInfo info;
     info.path = song.path;
     if (!navidrome::isAbsoluteServerPath(song.path)) return info;
+    info.archiveMember = song.archiveMember;
     info.cueTrack = song.cueTrack;
     info.cueStartSample = song.cueStartSample;
     info.cueEndSample = song.cueEndSample;
@@ -137,6 +139,21 @@ bool usesWindowsPaths() {
 std::string localFileName(const std::string& path) {
     const std::size_t separator = path.find_last_of("/\\");
     return separator == std::string::npos ? path : path.substr(separator + 1);
+}
+
+std::string lowerAscii(std::string text) {
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return text;
+}
+
+std::string unpackPathFor(const std::string& archivePath, const std::string& member) {
+    if (member.empty()) return archivePath;
+    const std::size_t dot = archivePath.find_last_of('.');
+    if (dot == std::string::npos) return archivePath;
+    const std::string type = lowerAscii(archivePath.substr(dot + 1));
+    if (type != "zip" && type != "rar" && type != "7z") return archivePath;
+    return "unpack://" + type + "|" + std::to_string(archivePath.size()) + "|" + archivePath + "|" + member;
 }
 
 std::once_flag g_localNoMappings;
@@ -243,7 +260,7 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
         });
         return false;
     }
-    if (hasParentSegment(serverPath)) {
+    if (hasParentSegment(serverPath) || hasParentSegment(serverTrack.archiveMember)) {
         NAVIDROME_WARN("Input", "id=" + m_track.id + " server path has a '..' segment, streaming instead");
         return false;
     }
@@ -254,9 +271,10 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
                            + serverPathRoot(serverPath) + " (e.g. " + serverPath + "); streaming them");
         return false;
     }
+    const std::string openPath = unpackPathFor(localPath, serverTrack.archiveMember);
     try {
         service_ptr_t<input_decoder> decoder;
-        input_entry::g_open_for_decoding(decoder, nullptr, localPath.c_str(), abort, true);
+        input_entry::g_open_for_decoding(decoder, nullptr, openPath.c_str(), abort, true);
         if (decoder.is_empty()) throw exception_io_data();
         decoder->initialize(0, m_flags, abort);
         m_decoder = decoder;

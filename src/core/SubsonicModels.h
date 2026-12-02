@@ -39,6 +39,7 @@ struct Song {
     std::string coverArtId;
     std::string suffix;
     std::string path;
+    std::string archiveMember;
     int    track           = 0;
     int    year            = 0;
     int    cueTrack        = 0;
