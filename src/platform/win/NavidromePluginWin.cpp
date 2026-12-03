@@ -407,10 +407,10 @@ private:
         HWND hdr    = make(L"BUTTON", trw("Custom Headers…").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_HEADERS);
         HWND scr    = make(L"BUTTON", trw("Report plays to Navidrome (scrobbling)").c_str(),
                            WS_TABSTOP|BS_AUTOCHECKBOX, IDC_SCROBBLE);
-        HWND lyrWait = make(L"BUTTON", trw("Load lyrics before playback starts").c_str(),
+        HWND lyrWait = make(L"BUTTON", trw("Add lyrics to the track's metadata").c_str(),
                             WS_TABSTOP|BS_AUTOCHECKBOX, IDC_LYRICS_WAIT);
         HWND lyrHint = make(L"STATIC",
-                            trw("For players that show lyrics from tags (e.g. Gatefold). On: a track's first play waits up to 1 s. Off: no lyrics on that play.").c_str(),
+                            trw("On: a track's lyrics are attached before playback, and its first play waits up to 1 s for them. Off: nothing is attached, so players that read lyrics from tags use their own source.").c_str(),
                             SS_LEFT|SS_NOPREFIX);
 
         m_format.Create(*this, CWindow::rcDefault, nullptr,
@@ -507,9 +507,9 @@ private:
             CRect pageRect;
             GetClientRect(&pageRect);
             const int hintW = (std::max)(s(300), pageRect.Width() - x - pad);
-            place(lyrHint, x, y, hintW, lineH * 3);
+            place(lyrHint, x, y, hintW, lineH * 4);
         }
-        y += lineH * 3 + s(8);
+        y += lineH * 4 + s(8);
         label(lblFmt, y);   place(m_format,  x, y, s(240), s(220));  y += step;
         label(lblRate, y);  place(m_bitrate, x, y, s(240), s(220));  y += step;
         label(lblLang, y);  place(m_language, x, y, s(240), s(220));  y += rowH + s(4);
@@ -612,7 +612,7 @@ private:
         SetDlgItemText(IDC_USER, pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_username.get().c_str()));
         SetDlgItemText(IDC_PASS, pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_password.get().c_str()));
         CheckDlgButton(IDC_SCROBBLE, navidrome::cfg_scrobble.get() ? BST_CHECKED : BST_UNCHECKED);
-        CheckDlgButton(IDC_LYRICS_WAIT, navidrome::cfg_lyrics_wait.get() ? BST_CHECKED : BST_UNCHECKED);
+        CheckDlgButton(IDC_LYRICS_WAIT, navidrome::cfg_lyrics_metadata.get() ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(IDC_VERBOSE, navidrome::verboseLoggingEnabled() ? BST_CHECKED : BST_UNCHECKED);
 
         std::string format = navidrome::cfg_stream_format.get().c_str();
@@ -643,7 +643,7 @@ private:
         navidrome::cfg_username.set(getText(IDC_USER).c_str());
         navidrome::cfg_password.set(getText(IDC_PASS).c_str());
         navidrome::cfg_scrobble.set(IsDlgButtonChecked(IDC_SCROBBLE) == BST_CHECKED);
-        navidrome::cfg_lyrics_wait.set(IsDlgButtonChecked(IDC_LYRICS_WAIT) == BST_CHECKED);
+        navidrome::cfg_lyrics_metadata.set(IsDlgButtonChecked(IDC_LYRICS_WAIT) == BST_CHECKED);
         navidrome::setVerboseLogging(IsDlgButtonChecked(IDC_VERBOSE) == BST_CHECKED);
         navidrome::cfg_lastfm_api_key.set(navidrome::lastfm::trimSpaces(getText(IDC_LASTFM_KEY)).c_str());
 

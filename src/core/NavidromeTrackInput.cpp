@@ -365,7 +365,7 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
         throw;
     } catch (const std::exception& e) {
         NAVIDROME_WARN("Input", "id=" + m_track.id + " local file unreadable (" + e.what()
-                       + "), streaming instead: " + localPath);
+                       + "), streaming instead: " + localFileName(localPath));
         return false;
     }
     if (!m_decoder->can_seek()) NAVIDROME_WARN("Input", "id=" + m_track.id + " local file is not seekable");
@@ -777,8 +777,8 @@ std::string lyricsTextForTrack(const navidrome::TrackURI& track, int waitMs, abo
 
 }
 
-void navidrome::applyLyricsMeta(const TrackURI& track, file_info& info, bool wait, abort_callback& abort) {
-    const std::string text = lyricsTextForTrack(track, wait ? kLyricsWaitMs : 0, &abort);
+void navidrome::applyLyricsMeta(const TrackURI& track, file_info& info, bool enabled, abort_callback& abort) {
+    const std::string text = enabled ? lyricsTextForTrack(track, kLyricsWaitMs, &abort) : std::string();
     if (text.empty()) {
         info.meta_remove_field("SYNCEDLYRICS");
         info.meta_remove_field("LYRICS");

@@ -478,13 +478,6 @@ inline bool translatedTextFor(const std::vector<LyricLine>& translation, long lo
     return false;
 }
 
-inline std::string quotedTranslation(const std::string& text) {
-    static const char* kOpen  = "\xE3\x80\x8C";
-    static const char* kClose = "\xE3\x80\x8D";
-    if (text.rfind(kOpen, 0) == 0 || text.rfind("\xE2\x80\x9C", 0) == 0) return text;
-    return kOpen + text + kClose;
-}
-
 inline std::string formatLyricsLRC(const Lyrics& l) {
     struct Piece { long long start; std::string text; };
     std::vector<Piece> base;
@@ -513,10 +506,10 @@ inline std::string formatLyricsLRC(const Lyrics& l) {
         if (!l.translation.empty() && base[i].start >= 0
             && translatedTextFor(l.translation, base[i].start, translated)) {
             long long at = base[i].start;
-            if (i + 1 < base.size() && base[i + 1].start > at) at = base[i + 1].start - 10;
+            if (i + 1 < base.size() && base[i + 1].start >= at) at = base[i + 1].start;
             out += '\n';
             out += lrcTimestamp(at);
-            out += quotedTranslation(translated);
+            out += translated;
         }
         out += '\n';
     }

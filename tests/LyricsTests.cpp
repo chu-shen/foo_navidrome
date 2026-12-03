@@ -303,10 +303,10 @@ TEST_CASE(testLyricsTranslationInterleaved) {
     check(sets.size() == 1, "the translation set folds into the main one");
     check(sets.size() == 1 && sets[0].translation.size() == 3, "the translation lines are kept");
     check(navidrome::formatLyricsLRC(sets[0]) ==
-          "[00:01.00]one\n[00:01.99]\xE3\x80\x8C\xE4\xB8\x80\xE3\x80\x8D\n"
-          "[00:02.00]two\n[00:02.99]\xE3\x80\x8C\xE4\xBA\x8C\xE3\x80\x8D\n"
-          "[00:03.00]three\n[00:03.00]\xE3\x80\x8C\xE4\xB8\x89\xE3\x80\x8D",
-          "each translation sits under its line and takes the next line's start");
+          "[00:01.00]one\n[00:02.00]\xE4\xB8\x80\n"
+          "[00:02.00]two\n[00:03.00]\xE4\xBA\x8C\n"
+          "[00:03.00]three\n[00:03.00]\xE4\xB8\x89",
+          "each translation sits under its line, on the next line's timestamp");
 }
 
 TEST_CASE(testLyricsTranslationWordTiming) {
@@ -317,8 +317,8 @@ TEST_CASE(testLyricsTranslationWordTiming) {
                         {"start":5000,"value":"cd","cue":[{"start":5000,"value":"c"},{"start":5200,"value":"d"}]}]},
             {"kind":"translation","synced":true,"line":[{"start":1234,"value":"jia"},{"start":5000,"value":"yi"}]}]}})"));
     check(navidrome::formatLyricsLRC(sets[0]) ==
-          "[00:01.23]<00:01.23>a <00:01.50>b\n[00:04.99]\xE3\x80\x8Cjia\xE3\x80\x8D\n"
-          "[00:05.00]<00:05.00>c <00:05.20>d\n[00:05.00]\xE3\x80\x8Cyi\xE3\x80\x8D",
+          "[00:01.23]<00:01.23>a <00:01.50>b\n[00:05.00]jia\n"
+          "[00:05.00]<00:05.00>c <00:05.20>d\n[00:05.00]yi",
           "word stamps survive and a centisecond-truncated line still finds its translation");
 }
 
@@ -341,13 +341,12 @@ TEST_CASE(testLyricsTranslationFallbacks) {
     check(navidrome::formatLyricsLRC(l) == "[00:01.00]one\n[00:02.00]two",
           "a translation with no matching line is dropped, not put anywhere");
 
-    navidrome::Lyrics quoted;
-    quoted.synced = true;
-    quoted.lines = { { 1000, "one" }, { 2000, "two" } };
-    quoted.translation = { { 1000, "\xE3\x80\x8C\xE5\xB7\xB2\xE5\xBC\x95\xE5\x8F\xB7\xE3\x80\x8D" } };
-    check(navidrome::formatLyricsLRC(quoted) ==
-          "[00:01.00]one\n[00:01.99]\xE3\x80\x8C\xE5\xB7\xB2\xE5\xBC\x95\xE5\x8F\xB7\xE3\x80\x8D\n[00:02.00]two",
-          "a translation that is already quoted is not quoted twice");
+    navidrome::Lyrics verbatim;
+    verbatim.synced = true;
+    verbatim.lines = { { 1000, "one" }, { 2000, "two" } };
+    verbatim.translation = { { 1000, "「一」" } };
+    check(navidrome::formatLyricsLRC(verbatim) == "[00:01.00]one\n[00:02.00]「一」\n[00:02.00]two",
+          "the translated text is emitted as the server sent it");
 }
 
 TEST_CASE(testLyricsMetaText) {

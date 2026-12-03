@@ -251,13 +251,14 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
                                       "configured.");
     [root addSubview:_scrobbleCheckbox];
 
-    _lyricsWaitCheckbox = [NSButton checkboxWithTitle:NDTr("Load lyrics before playback starts")
+    _lyricsWaitCheckbox = [NSButton checkboxWithTitle:NDTr("Add lyrics to the track's metadata")
                                                target:self
                                                action:@selector(lyricsWaitToggled:)];
     _lyricsWaitCheckbox.translatesAutoresizingMaskIntoConstraints = NO;
     _lyricsWaitCheckbox.toolTip =
-        NDTr("For players that show lyrics from tags (e.g. Gatefold). On: a track's first play waits "
-             "up to 1 s. Off: no lyrics on that play.");
+        NDTr("On: a track's lyrics are attached before playback, and its first play waits up to 1 s "
+             "for them. Off: nothing is attached, so players that read lyrics from tags use their "
+             "own source.");
     [root addSubview:_lyricsWaitCheckbox];
 
     NSTextField *lFormat  = makeLabel(NDTr("Stream as:"));
@@ -630,7 +631,7 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
     _passwordField.stringValue = [NSString stringWithUTF8String:navidrome::cfg_password.get().c_str()];
     _scrobbleCheckbox.state    = navidrome::cfg_scrobble.get() ? NSControlStateValueOn
                                                                : NSControlStateValueOff;
-    _lyricsWaitCheckbox.state  = navidrome::cfg_lyrics_wait.get() ? NSControlStateValueOn
+    _lyricsWaitCheckbox.state  = navidrome::cfg_lyrics_metadata.get() ? NSControlStateValueOn
                                                                   : NSControlStateValueOff;
     _verboseCheckbox.state     = navidrome::verboseLoggingEnabled() ? NSControlStateValueOn
                                                                     : NSControlStateValueOff;
@@ -675,7 +676,7 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
 }
 
 - (IBAction)lyricsWaitToggled:(id)sender {
-    navidrome::cfg_lyrics_wait.set(_lyricsWaitCheckbox.state == NSControlStateValueOn);
+    navidrome::cfg_lyrics_metadata.set(_lyricsWaitCheckbox.state == NSControlStateValueOn);
 }
 
 - (IBAction)transcodeChanged:(id)sender {

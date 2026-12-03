@@ -26,7 +26,7 @@ public:
 
     void get_info(file_info& info, abort_callback& abort) {
         navidrome::applyTrackInfo(m_track, info);
-        navidrome::applyLyricsMeta(m_track, info, m_decodeOpen && navidrome::cfg_lyrics_wait.get(), abort);
+        navidrome::applyLyricsMeta(m_track, info, m_decodeOpen && navidrome::cfg_lyrics_metadata.get(), abort);
     }
 
     t_filestats2 get_stats2(uint32_t, abort_callback&) { return filestats2_invalid; }
