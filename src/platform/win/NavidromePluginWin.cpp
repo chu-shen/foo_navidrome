@@ -409,7 +409,7 @@ private:
                            WS_TABSTOP|BS_AUTOCHECKBOX, IDC_SCROBBLE);
         HWND lyrWait = make(L"BUTTON", trw("Wait for lyrics on first play").c_str(),
                             WS_TABSTOP|BS_AUTOCHECKBOX, IDC_LYRICS_WAIT);
-        HWND lyrHint = make(L"STATIC", trw("Off: starts instantly; lyrics may arrive too late.").c_str(),
+        HWND lyrHint = make(L"STATIC", trw("Off: no wait; the server lyrics are skipped on the first screen.").c_str(),
                             SS_LEFT|SS_NOPREFIX);
 
         m_format.Create(*this, CWindow::rcDefault, nullptr,

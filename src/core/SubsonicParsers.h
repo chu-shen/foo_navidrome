@@ -475,7 +475,7 @@ inline const LyricLine* translatedLineFor(const std::vector<LyricLine>& translat
 }
 
 inline std::string formatLyricsLRC(const Lyrics& l) {
-    if (!l.lrcText.empty()) return l.lrcText;
+    if (l.translation.empty() && !l.lrcText.empty()) return l.lrcText;
     std::string out;
     for (const auto& line : l.lines) {
         if (line.text.empty()) continue;

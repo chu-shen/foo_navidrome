@@ -256,8 +256,9 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
                                                action:@selector(lyricsWaitToggled:)];
     _lyricsWaitCheckbox.translatesAutoresizingMaskIntoConstraints = NO;
     _lyricsWaitCheckbox.toolTip = NDTr("navidrome:// tracks carry their lyrics so a player like Gatefold can show "
-                                        "them. On: the first play waits about a second for them. Off: playback "
-                                        "starts at once, but the first screen can miss the lyrics.");
+                                        "them. On: the first play waits up to 1 s for the server's lyrics. Off: "
+                                        "playback starts at once and the server lyrics are skipped, so such a player "
+                                        "falls back to its own online source.");
     [root addSubview:_lyricsWaitCheckbox];
 
     NSTextField *lFormat  = makeLabel(NDTr("Stream as:"));
