@@ -426,10 +426,13 @@ inline std::string lrcFromCueLines(const json::Value& entry, long long offset) {
 
 inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
     std::vector<Lyrics> all;
+    std::vector<Lyrics> others;
+    std::vector<Lyrics> translations;
     for (auto* e : inner["lyricsList"]["structuredLyrics"].items()) {
         Lyrics l;
         l.synced = (*e)["synced"].asBool();
         l.lang   = jStr(*e, "lang");
+        const std::string kind = jStr(*e, "kind");
         const long long offset = jLong(*e, "offset");
         for (auto* ln : (*e)["line"].items()) {
             LyricLine line;
@@ -444,10 +447,16 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
             std::stable_sort(l.lines.begin(), l.lines.end(),
                              [](const LyricLine& a, const LyricLine& b) { return a.startMs < b.startMs; });
         l.lrcText = lrcFromCueLines(*e, offset);
-        if (!l.empty()) all.push_back(std::move(l));
+        if (l.empty()) continue;
+        if (kind == "translation") translations.push_back(std::move(l));
+        else if (kind.empty() || kind == "main") all.push_back(std::move(l));
+        else others.push_back(std::move(l));
     }
+    if (all.empty()) all = std::move(others);
+    if (all.empty()) all = std::move(translations);
     std::stable_sort(all.begin(), all.end(),
                      [](const Lyrics& a, const Lyrics& b) { return a.synced && !b.synced; });
+    if (!all.empty() && !translations.empty()) all.front().translation = std::move(translations.front().lines);
     return all;
 }
 
@@ -457,15 +466,59 @@ inline Lyrics parseLegacyLyrics(const json::Value& inner) {
     return parseLyricsText(jStr(*items[0], "value"));
 }
 
+inline bool translatedTextFor(const std::vector<LyricLine>& translation, long long startMs, std::string& out) {
+    for (const auto& t : translation) {
+        if (t.text.empty()) continue;
+        const long long delta = t.startMs - startMs;
+        if (delta >= -10 && delta <= 10) {
+            out = t.text;
+            return true;
+        }
+    }
+    return false;
+}
+
+inline std::string quotedTranslation(const std::string& text) {
+    static const char* kOpen  = "\xE3\x80\x8C";
+    static const char* kClose = "\xE3\x80\x8D";
+    if (text.rfind(kOpen, 0) == 0 || text.rfind("\xE2\x80\x9C", 0) == 0) return text;
+    return kOpen + text + kClose;
+}
+
 inline std::string formatLyricsLRC(const Lyrics& l) {
-    std::string out = l.lrcText;
-    if (out.empty()) {
+    struct Piece { long long start; std::string text; };
+    std::vector<Piece> base;
+    if (!l.lrcText.empty()) {
+        std::size_t pos = 0;
+        while (pos <= l.lrcText.size()) {
+            const std::size_t nl = l.lrcText.find('\n', pos);
+            const std::string line = l.lrcText.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+            long long ms = 0;
+            const std::size_t consumed = parseLrcTimeTag(line, ms);
+            base.push_back({ consumed == 0 ? -1 : ms, consumed == 0 ? line : line.substr(consumed) });
+            if (nl == std::string::npos) break;
+            pos = nl + 1;
+        }
+    } else {
         for (const auto& line : l.lines) {
             if (line.text.empty()) continue;
-            if (line.startMs >= 0) out += lrcTimestamp(line.startMs);
-            out += line.text;
-            out += '\n';
+            base.push_back({ line.startMs, line.text });
         }
+    }
+    std::string out;
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        if (base[i].start >= 0) out += lrcTimestamp(base[i].start);
+        out += base[i].text;
+        std::string translated;
+        if (!l.translation.empty() && base[i].start >= 0
+            && translatedTextFor(l.translation, base[i].start, translated)) {
+            long long at = base[i].start;
+            if (i + 1 < base.size() && base[i + 1].start > at) at = base[i + 1].start - 10;
+            out += '\n';
+            out += lrcTimestamp(at);
+            out += quotedTranslation(translated);
+        }
+        out += '\n';
     }
     while (!out.empty() && out.back() == '\n') out.pop_back();
     return out;

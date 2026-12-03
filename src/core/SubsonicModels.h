@@ -147,6 +147,7 @@ struct Lyrics {
     std::string            lang;
     std::string            lrcText;
     std::vector<LyricLine> lines;
+    std::vector<LyricLine> translation;
 
     bool empty() const { return lines.empty(); }
 };
