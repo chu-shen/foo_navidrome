@@ -251,14 +251,14 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
                                       "configured.");
     [root addSubview:_scrobbleCheckbox];
 
-    _lyricsWaitCheckbox = [NSButton checkboxWithTitle:NDTr("Add lyrics to the track's metadata")
+    _lyricsWaitCheckbox = [NSButton checkboxWithTitle:NDTr("Add Navidrome lyrics to the track's metadata")
                                                target:self
                                                action:@selector(lyricsWaitToggled:)];
     _lyricsWaitCheckbox.translatesAutoresizingMaskIntoConstraints = NO;
     _lyricsWaitCheckbox.toolTip =
-        NDTr("On: a track's lyrics are attached before playback, and its first play waits up to 1 s "
-             "for them. Off: nothing is attached, so players that read lyrics from tags use their "
-             "own source.");
+        NDTr("Requests the track's lyrics from Navidrome and adds them to its metadata, so any player "
+             "that reads lyrics from tags can show them. A track's first play waits up to 1 s for its "
+             "lyrics; nothing is written to the audio file.");
     [root addSubview:_lyricsWaitCheckbox];
 
     NSTextField *lFormat  = makeLabel(NDTr("Stream as:"));

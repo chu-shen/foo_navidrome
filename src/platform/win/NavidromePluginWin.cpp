@@ -407,10 +407,10 @@ private:
         HWND hdr    = make(L"BUTTON", trw("Custom Headers…").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_HEADERS);
         HWND scr    = make(L"BUTTON", trw("Report plays to Navidrome (scrobbling)").c_str(),
                            WS_TABSTOP|BS_AUTOCHECKBOX, IDC_SCROBBLE);
-        HWND lyrWait = make(L"BUTTON", trw("Add lyrics to the track's metadata").c_str(),
+        HWND lyrWait = make(L"BUTTON", trw("Add Navidrome lyrics to the track's metadata").c_str(),
                             WS_TABSTOP|BS_AUTOCHECKBOX, IDC_LYRICS_WAIT);
         HWND lyrHint = make(L"STATIC",
-                            trw("On: a track's lyrics are attached before playback, and its first play waits up to 1 s for them. Off: nothing is attached, so players that read lyrics from tags use their own source.").c_str(),
+                            trw("Requests the track's lyrics from Navidrome and adds them to its metadata, so any player that reads lyrics from tags can show them. A track's first play waits up to 1 s for its lyrics; nothing is written to the audio file.").c_str(),
                             SS_LEFT|SS_NOPREFIX);
 
         m_format.Create(*this, CWindow::rcDefault, nullptr,
