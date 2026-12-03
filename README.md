@@ -108,6 +108,12 @@ ESLyric doesn't exist on macOS, so foo_navidrome ships its own lyrics panel:
 
 Lyrics come from Navidrome's `getLyricsBySongId.view` (embedded or sidecar `.lrc` lyrics on the server). When the server has timings, the current line is highlighted and kept centred as the song plays; otherwise the lyrics show as plain text. On servers without that endpoint it falls back to the classic artist/title `getLyrics.view` lookup. Lyrics are cached for the session, so replaying a track doesn't refetch. Windows' panel works the same way.
 
+### Lyrics in other players (Gatefold and anything else that reads tags)
+
+Lyrics are also exposed as ordinary track metadata (`%syncedlyrics%` for timed LRC text, `%lyrics%` otherwise), so a player that reads tags instead of calling Navidrome — [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000)'s now-playing screen, for example — shows them without falling back to its own online lookup. They are read from the `.lrc` / `.elrc` / `.txt` file next to the track, through the same path mapping as **Local Playback**, and from Navidrome's lyrics API when that file isn't there. Nothing is written to your audio files or their tags.
+
+A `navidrome://` track has no file of its own, so the lyrics are fetched when the track is opened for playback. **Preferences › Tools › Navidrome › Wait for lyrics on first play (up to 1.5 s)** is on by default and lets that first play wait for them, so the first screen already has them; turn it off if playback must never wait — the lyrics may then arrive too late for the first screen, and such players fall back to their own online lyrics source. Tracks you already played come from the session cache instantly.
+
 Other components can read the same lyrics through the `navidrome_lyrics_api` service (both platforms). [foo_ui_panels](https://github.com/santiagorod92/foo_ui_panels)' lyrics panel uses it, so Panels UI skins show your server's lyrics on Windows and macOS.
 
 ## Instant Mix and AudioMuse-AI

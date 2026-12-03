@@ -414,6 +414,28 @@ inline Lyrics parseLegacyLyrics(const json::Value& inner) {
     return parseLyricsText(jStr(*items[0], "value"));
 }
 
+inline std::string lrcTimestamp(long long ms) {
+    if (ms < 0) ms = 0;
+    auto two = [](long long value) {
+        std::string text = std::to_string(value);
+        if (text.size() < 2) text.insert(text.begin(), 2 - text.size(), '0');
+        return text;
+    };
+    return "[" + two(ms / 60000) + ":" + two((ms / 1000) % 60) + "." + two((ms % 1000) / 10) + "]";
+}
+
+inline std::string formatLyricsLRC(const Lyrics& l) {
+    std::string out;
+    for (const auto& line : l.lines) {
+        if (line.text.empty()) continue;
+        if (line.startMs >= 0) out += lrcTimestamp(line.startMs);
+        out += line.text;
+        out += "\n";
+    }
+    while (!out.empty() && out.back() == '\n') out.pop_back();
+    return out;
+}
+
 inline int activeLyricLine(const Lyrics& l, long long positionMs) {
     if (!l.synced || l.lines.empty()) return -1;
     auto it = std::upper_bound(l.lines.begin(), l.lines.end(), positionMs,

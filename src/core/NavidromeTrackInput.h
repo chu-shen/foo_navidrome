@@ -14,6 +14,7 @@ namespace navidrome {
 
 void applyTrackInfo(const TrackURI& track, file_info& info);
 bool applyPlayStats(file_info& info, const PlayStats& plays);
+void applyLyricsMeta(const TrackURI& track, file_info& info, bool wait, abort_callback& abort);
 
 class TrackDecoder {
 public:

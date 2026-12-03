@@ -2,6 +2,7 @@
 #include "../src/core/SubsonicCore.h"
 #include "../src/core/NavidromeBrowserModel.h"
 #include "../src/core/LyricsPanel.h"
+#include "../src/core/LyricsSidecar.h"
 #include "FakeBrowserClient.h"
 
 #include <string>
@@ -273,5 +274,35 @@ TEST_CASE(testLyricsScrollToCenter) {
     check(navidrome::lyricsScrollToCenter(10, 20, 200, 2000) == 0, "never scrolls above the top");
     check(navidrome::lyricsScrollToCenter(1990, 20, 200, 2000) == 1800, "never scrolls past the bottom");
     check(navidrome::lyricsScrollToCenter(50, 20, 200, 150) == 0, "content shorter than the view stays at 0");
+}
+
+TEST_CASE(testLyricsMetaText) {
+    using navidrome::formatLyricsLRC;
+    using navidrome::lyricsSidecarCandidates;
+    using navidrome::lyricsTextHasTimestamps;
+
+    navidrome::Lyrics synced;
+    synced.synced = true;
+    synced.lines.push_back({ 62340, "Hello" });
+    synced.lines.push_back({ 0, "<00:00.00>Wo<00:00.50>rld" });
+    check(formatLyricsLRC(synced) == "[01:02.34]Hello\n[00:00.00]<00:00.00>Wo<00:00.50>rld",
+          "LRC is rebuilt with timestamps and word stamps kept");
+    check(lyricsTextHasTimestamps(formatLyricsLRC(synced)), "rebuilt LRC is detected as synced");
+
+    navidrome::Lyrics plain;
+    plain.lines.push_back({ -1, "Line one" });
+    plain.lines.push_back({ -1, "Line two" });
+    check(formatLyricsLRC(plain) == "Line one\nLine two", "unsynced text carries no timestamps");
+    check(!lyricsTextHasTimestamps(formatLyricsLRC(plain)), "unsynced text is detected as unsynced");
+
+    const auto candidates = lyricsSidecarCandidates("Q:\\Music\\Song.flac");
+    check(candidates.size() == 3, "three sidecar extensions are tried");
+    check(candidates.size() == 3 && candidates[0] == "Q:\\Music\\Song.lrc", "lrc sits beside the audio file");
+    check(candidates.size() == 3 && candidates[1] == "Q:\\Music\\Song.elrc", "elrc sits beside the audio file");
+    check(candidates.size() == 3 && candidates[2] == "Q:\\Music\\Song.txt", "txt sits beside the audio file");
+    const auto dotted = lyricsSidecarCandidates("/music/a.b/Song");
+    check(dotted.size() == 3 && dotted[0] == "/music/a.b/Song.lrc", "a dot in a folder name is kept");
+    const auto noExtension = lyricsSidecarCandidates("/music/Song");
+    check(noExtension.size() == 3 && noExtension[2] == "/music/Song.txt", "a file without an extension works");
 }
 }

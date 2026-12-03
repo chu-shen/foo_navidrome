@@ -156,6 +156,7 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
 @property (nonatomic, strong) NSButton           *testButton;
 @property (nonatomic, strong) NSButton           *headersButton;
 @property (nonatomic, strong) NSButton           *scrobbleCheckbox;
+@property (nonatomic, strong) NSButton           *lyricsWaitCheckbox;
 @property (nonatomic, strong) NSButton           *rescanButton;
 @property (nonatomic, strong) NSTextField        *scanStatusLabel;
 @property (nonatomic, strong) NSButton           *verboseCheckbox;
@@ -249,6 +250,15 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
                                       "server, and feeds any Last.fm / ListenBrainz relay it has "
                                       "configured.");
     [root addSubview:_scrobbleCheckbox];
+
+    _lyricsWaitCheckbox = [NSButton checkboxWithTitle:NDTr("Wait for lyrics on first play (up to 1.5 s)")
+                                               target:self
+                                               action:@selector(lyricsWaitToggled:)];
+    _lyricsWaitCheckbox.translatesAutoresizingMaskIntoConstraints = NO;
+    _lyricsWaitCheckbox.toolTip = NDTr("navidrome:// tracks carry their lyrics so a player like Gatefold can show "
+                                        "them. On: playback waits up to 1.5 s for them. Off: playback starts at "
+                                        "once, but the first screen can miss the lyrics.");
+    [root addSubview:_lyricsWaitCheckbox];
 
     NSTextField *lFormat  = makeLabel(NDTr("Stream as:"));
     NSTextField *lBitrate = makeLabel(NDTr("Max bitrate:"));
@@ -451,11 +461,14 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
         [_scrobbleCheckbox.topAnchor constraintEqualToAnchor:_headersButton.bottomAnchor constant:vGap],
         [_scrobbleCheckbox.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:pad + labelW + 8],
 
+        [_lyricsWaitCheckbox.topAnchor constraintEqualToAnchor:_scrobbleCheckbox.bottomAnchor constant:vGap],
+        [_lyricsWaitCheckbox.leadingAnchor constraintEqualToAnchor:_scrobbleCheckbox.leadingAnchor],
+
         [lFormat.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:pad],
         [lFormat.widthAnchor constraintEqualToConstant:labelW],
         [lFormat.centerYAnchor constraintEqualToAnchor:_formatPopup.centerYAnchor],
 
-        [_formatPopup.topAnchor constraintEqualToAnchor:_scrobbleCheckbox.bottomAnchor constant:vGap],
+        [_formatPopup.topAnchor constraintEqualToAnchor:_lyricsWaitCheckbox.bottomAnchor constant:vGap],
         [_formatPopup.leadingAnchor constraintEqualToAnchor:lFormat.trailingAnchor constant:8],
 
         [lBitrate.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:pad],
@@ -617,6 +630,8 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
     _passwordField.stringValue = [NSString stringWithUTF8String:navidrome::cfg_password.get().c_str()];
     _scrobbleCheckbox.state    = navidrome::cfg_scrobble.get() ? NSControlStateValueOn
                                                                : NSControlStateValueOff;
+    _lyricsWaitCheckbox.state  = navidrome::cfg_lyrics_wait.get() ? NSControlStateValueOn
+                                                                  : NSControlStateValueOff;
     _verboseCheckbox.state     = navidrome::verboseLoggingEnabled() ? NSControlStateValueOn
                                                                     : NSControlStateValueOff;
 
@@ -657,6 +672,10 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
 
 - (IBAction)scrobbleToggled:(id)sender {
     navidrome::cfg_scrobble.set(_scrobbleCheckbox.state == NSControlStateValueOn);
+}
+
+- (IBAction)lyricsWaitToggled:(id)sender {
+    navidrome::cfg_lyrics_wait.set(_lyricsWaitCheckbox.state == NSControlStateValueOn);
 }
 
 - (IBAction)transcodeChanged:(id)sender {
