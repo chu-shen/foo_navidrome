@@ -545,7 +545,7 @@ struct LyricsFetch {
     bool                    done = false;
 };
 
-constexpr int         kLyricsWaitMs    = 1500;
+constexpr int         kLyricsWaitMs    = 1000;
 constexpr std::size_t kLyricsCacheSize = 256;
 
 std::mutex g_lyricsMutex;

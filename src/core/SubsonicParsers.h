@@ -428,6 +428,7 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
         Lyrics l;
         l.synced = (*e)["synced"].asBool();
         l.lang   = jStr(*e, "lang");
+        l.kind   = jStr(*e, "kind");
         const long long offset = jLong(*e, "offset");
         for (auto* ln : (*e)["line"].items()) {
             LyricLine line;
@@ -444,15 +445,33 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
         l.lrcText = lrcFromCueLines(*e);
         if (!l.empty()) all.push_back(std::move(l));
     }
-    std::stable_sort(all.begin(), all.end(),
+    std::vector<LyricLine> translation;
+    std::vector<Lyrics> sets;
+    for (auto& l : all) {
+        if (l.kind == "translation") {
+            if (translation.empty()) translation = std::move(l.lines);
+            continue;
+        }
+        sets.push_back(std::move(l));
+    }
+    if (!sets.empty() && !translation.empty()) sets.front().translation = std::move(translation);
+    std::stable_sort(sets.begin(), sets.end(),
                      [](const Lyrics& a, const Lyrics& b) { return a.synced && !b.synced; });
-    return all;
+    return sets;
 }
 
 inline Lyrics parseLegacyLyrics(const json::Value& inner) {
     auto items = inner["lyrics"].items();
     if (items.empty()) return {};
     return parseLyricsText(jStr(*items[0], "value"));
+}
+
+inline const LyricLine* translatedLineFor(const std::vector<LyricLine>& translation, long long startMs) {
+    if (startMs < 0) return nullptr;
+    for (const auto& t : translation) {
+        if (t.startMs == startMs && !t.text.empty()) return &t;
+    }
+    return nullptr;
 }
 
 inline std::string formatLyricsLRC(const Lyrics& l) {
@@ -463,6 +482,11 @@ inline std::string formatLyricsLRC(const Lyrics& l) {
         if (line.startMs >= 0) out += lrcTimestamp(line.startMs);
         out += line.text;
         out += "\n";
+        if (const LyricLine* translated = translatedLineFor(l.translation, line.startMs)) {
+            out += lrcTimestamp(line.startMs);
+            out += translated->text;
+            out += "\n";
+        }
     }
     while (!out.empty() && out.back() == '\n') out.pop_back();
     return out;

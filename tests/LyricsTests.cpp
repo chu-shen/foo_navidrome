@@ -284,6 +284,15 @@ TEST_CASE(testLyricsCueLines) {
     check(navidrome::formatLyricsLRC(sets[0]) == sets[0].lrcText, "formatLyricsLRC prefers the word-level text");
 }
 
+TEST_CASE(testLyricsTranslation) {
+    const auto inner = parseJson(R"({"lyricsList":{"structuredLyrics":[{"kind":"main","synced":true,"line":[{"start":1000,"value":"Original"}]},{"kind":"translation","synced":true,"lang":"zh-hans","line":[{"start":1000,"value":"译文"}]}]}})");
+    const auto sets = navidrome::parseLyricsList(inner);
+    check(sets.size() == 1, "the translation set folds into the main one");
+    check(sets[0].translation.size() == 1, "translation lines are kept");
+    check(navidrome::formatLyricsLRC(sets[0]) == "[00:01.00]Original\n[00:01.00]译文",
+          "each translated line follows its original at the same timestamp");
+}
+
 TEST_CASE(testLyricsMetaText) {
     using navidrome::formatLyricsLRC;
     using navidrome::lyricsSidecarCandidates;

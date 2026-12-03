@@ -407,7 +407,7 @@ private:
         HWND hdr    = make(L"BUTTON", trw("Custom Headers…").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_HEADERS);
         HWND scr    = make(L"BUTTON", trw("Report plays to Navidrome (scrobbling)").c_str(),
                            WS_TABSTOP|BS_AUTOCHECKBOX, IDC_SCROBBLE);
-        HWND lyrWait = make(L"BUTTON", trw("Wait for lyrics on first play (up to 1.5 s)").c_str(),
+        HWND lyrWait = make(L"BUTTON", trw("Wait for lyrics on first play").c_str(),
                             WS_TABSTOP|BS_AUTOCHECKBOX, IDC_LYRICS_WAIT);
         HWND lyrHint = make(L"STATIC", trw("Off: starts instantly; lyrics may arrive too late.").c_str(),
                             SS_LEFT|SS_NOPREFIX);
