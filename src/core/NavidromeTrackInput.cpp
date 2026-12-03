@@ -295,7 +295,7 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
         throw;
     } catch (const std::exception& e) {
         NAVIDROME_WARN("Input", "id=" + m_track.id + " local file unreadable (" + e.what()
-                       + "), streaming instead: " + localFileName(localPath));
+                       + "), streaming instead: " + localPath);
         return false;
     }
     if (!m_decoder->can_seek()) NAVIDROME_WARN("Input", "id=" + m_track.id + " local file is not seekable");
