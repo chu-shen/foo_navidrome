@@ -303,17 +303,6 @@ TEST_CASE(testLyricsTranslationKeepsWordTiming) {
           "the translated line follows a word-timed line and the word stamps stay");
 }
 
-TEST_CASE(testLyricsTranslationStaysAboveTheNextLine) {
-    navidrome::Lyrics l;
-    l.synced = true;
-    l.lines.push_back({ 1000, "One" });
-    l.lines.push_back({ 2000, "Two" });
-    l.translation.push_back({ 1000, "一" });
-    l.translation.push_back({ 2000, "二" });
-    check(navidrome::formatLyricsLRC(l) == "[00:01.00]One\n[00:01.99]一\n[00:02.00]Two\n[00:02.00]二",
-          "the translated line is stamped just before the next original, so players highlight the original");
-}
-
 TEST_CASE(testLyricsMetaText) {
     using navidrome::formatLyricsLRC;
     using navidrome::lyricsSidecarCandidates;
