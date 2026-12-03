@@ -573,6 +573,7 @@ std::string sidecarLyricsText(const std::string& id) {
     const auto mappings = navidrome::parsePathMappings(navidrome::cfg_local_paths.get().c_str());
     if (mappings.empty()) return {};
     const ServerTrackInfo serverTrack = serverTrackFor(id);
+    if (serverTrack.cueTrack > 0 || !serverTrack.archiveMember.empty()) return {};
     if (!navidrome::isAbsoluteServerPath(serverTrack.path)) return {};
     if (navidrome::hasParentSegment(serverTrack.path) || navidrome::hasParentSegment(serverTrack.archiveMember))
         return {};
@@ -683,9 +684,10 @@ public:
                 if (cached == g_lyricsText.end() || cached->second.empty()) return;
             }
             fb2k::inMainThread([track, trackUri]() {
-                const auto now = playback_control::get()->get_now_playing();
-                if (now.is_empty()) return;
-                if (std::string(now->get_path()) != track->get_path()) return;
+                metadb_handle_ptr nowPlaying;
+                playback_control::get()->get_now_playing(nowPlaying);
+                if (nowPlaying.is_empty()) return;
+                if (std::string(nowPlaying->get_path()) != track->get_path()) return;
                 pushLyricsHint(track, trackUri);
             });
         }).detach();
@@ -699,6 +701,7 @@ public:
     void on_playback_edited(metadb_handle_ptr) override {}
     void on_playback_dynamic_info(const file_info&) override {}
     void on_playback_dynamic_info_track(const file_info&) override {}
+    void on_volume_change(float) override {}
 };
 
 play_callback_static_factory_t<navidrome_lyrics_prefetch> g_navidrome_lyrics_prefetch_factory;

@@ -276,6 +276,14 @@ TEST_CASE(testLyricsScrollToCenter) {
     check(navidrome::lyricsScrollToCenter(50, 20, 200, 150) == 0, "content shorter than the view stays at 0");
 }
 
+TEST_CASE(testLyricsCueLines) {
+    const auto inner = parseJson(R"({"lyricsList":{"structuredLyrics":[{"synced":true,"line":[{"start":1000,"value":"Hello world"}],"cueLine":[{"start":1000,"value":"Hello world","cue":[{"start":1000,"value":"Hello"},{"start":1400,"value":"world"}]}]}]}})");
+    const auto sets = navidrome::parseLyricsList(inner);
+    check(sets.size() == 1 && sets[0].synced, "one synced set");
+    check(sets[0].lrcText == "[00:01.00]<00:01.00>Hello <00:01.40>world", "cue lines become word-level LRC");
+    check(navidrome::formatLyricsLRC(sets[0]) == sets[0].lrcText, "formatLyricsLRC prefers the word-level text");
+}
+
 TEST_CASE(testLyricsMetaText) {
     using navidrome::formatLyricsLRC;
     using navidrome::lyricsSidecarCandidates;
