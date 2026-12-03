@@ -293,14 +293,14 @@ TEST_CASE(testLyricsTranslation) {
           "each translated line follows its original at the same timestamp");
 }
 
-TEST_CASE(testLyricsTranslationBeatsWordTiming) {
+TEST_CASE(testLyricsTranslationKeepsWordTiming) {
     navidrome::Lyrics l;
     l.synced = true;
     l.lrcText = "[00:01.00]<00:01.00>O<00:01.20>rig";
     l.lines.push_back({ 1000, "Orig" });
     l.translation.push_back({ 1000, "译" });
-    check(navidrome::formatLyricsLRC(l) == "[00:01.00]Orig\n[00:01.00]译",
-          "a translated track gives up word timings so both lines show");
+    check(navidrome::formatLyricsLRC(l) == "[00:01.00]<00:01.00>O<00:01.20>rig\n[00:01.00]译",
+          "the translated line follows a word-timed line and the word stamps stay");
 }
 
 TEST_CASE(testLyricsMetaText) {
