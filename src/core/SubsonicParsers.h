@@ -475,14 +475,6 @@ inline const LyricLine* translatedLineFor(const std::vector<LyricLine>& translat
     return nullptr;
 }
 
-inline std::string lyricsLineWithTranslation(const std::string& line, const std::vector<LyricLine>& translation) {
-    long long ms = 0;
-    if (parseLrcTimeTag(line, ms) == 0) return line + "\n";
-    const LyricLine* translated = translatedLineFor(translation, ms);
-    if (translated == nullptr) return line + "\n";
-    return line + "\n" + lrcTimestamp(ms) + translated->text + "\n";
-}
-
 inline std::string formatLyricsLRC(const Lyrics& l) {
     std::string base = l.lrcText;
     if (base.empty()) {
@@ -493,18 +485,34 @@ inline std::string formatLyricsLRC(const Lyrics& l) {
             base += "\n";
         }
     }
+    while (!base.empty() && base.back() == '\n') base.pop_back();
+    if (l.translation.empty() || base.empty()) return base;
+
+    std::vector<std::string> lines;
+    std::size_t start = 0;
+    while (start <= base.size()) {
+        const std::size_t end = base.find('\n', start);
+        lines.push_back(base.substr(start, end == std::string::npos ? std::string::npos : end - start));
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    std::vector<long long> starts(lines.size(), -1);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        long long ms = 0;
+        if (parseLrcTimeTag(lines[i], ms) != 0) starts[i] = ms;
+    }
     std::string out;
-    if (l.translation.empty()) {
-        out = std::move(base);
-    } else {
-        std::size_t start = 0;
-        while (start < base.size()) {
-            const std::size_t end = base.find('\n', start);
-            const std::string line = base.substr(start, end == std::string::npos ? std::string::npos : end - start);
-            out += lyricsLineWithTranslation(line, l.translation);
-            if (end == std::string::npos) break;
-            start = end + 1;
-        }
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        out += lines[i];
+        out += "\n";
+        if (starts[i] < 0) continue;
+        const LyricLine* translated = translatedLineFor(l.translation, starts[i]);
+        if (translated == nullptr) continue;
+        long long at = starts[i];
+        if (i + 1 < lines.size() && starts[i + 1] > starts[i]) at = starts[i + 1] - 1;
+        out += lrcTimestamp(at);
+        out += translated->text;
+        out += "\n";
     }
     while (!out.empty() && out.back() == '\n') out.pop_back();
     return out;
