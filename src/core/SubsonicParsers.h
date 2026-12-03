@@ -452,6 +452,7 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
             if (translation.empty()) translation = std::move(l.lines);
             continue;
         }
+        if (!l.kind.empty() && l.kind != "main") continue;
         sets.push_back(std::move(l));
     }
     if (!sets.empty() && !translation.empty()) sets.front().translation = std::move(translation);
