@@ -394,7 +394,8 @@ inline std::string lrcClock(long long ms) {
 
 inline std::string lrcTimestamp(long long ms) { return "[" + lrcClock(ms) + "]"; }
 
-inline std::string lrcFromCueLines(const json::Value& entry) {
+inline std::string lrcFromCueLines(const json::Value& entry, long long offset) {
+    const auto timed = [offset](long long start) { return (std::max)(0LL, start - offset); };
     struct Piece { long long start; std::string text; };
     std::vector<Piece> lines;
     for (auto* cueLine : entry["cueLine"].items()) {
@@ -403,11 +404,12 @@ inline std::string lrcFromCueLines(const json::Value& entry) {
             const std::string value = jStr(*cue, "value");
             if (value.empty()) continue;
             if (!text.empty() && text.back() != ' ' && value.front() != ' ') text += ' ';
-            if (cue->has("start")) text += "<" + lrcClock(jLong(*cue, "start")) + ">";
+            if (cue->has("start")) text += "<" + lrcClock(timed(jLong(*cue, "start"))) + ">";
             text += value;
         }
+        if (text.empty()) text = jStr(*cueLine, "value");
         if (text.empty()) continue;
-        lines.push_back({ cueLine->has("start") ? jLong(*cueLine, "start") : -1, text });
+        lines.push_back({ cueLine->has("start") ? timed(jLong(*cueLine, "start")) : -1, text });
     }
     if (lines.empty()) return {};
     std::stable_sort(lines.begin(), lines.end(),
@@ -428,7 +430,6 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
         Lyrics l;
         l.synced = (*e)["synced"].asBool();
         l.lang   = jStr(*e, "lang");
-        l.kind   = jStr(*e, "kind");
         const long long offset = jLong(*e, "offset");
         for (auto* ln : (*e)["line"].items()) {
             LyricLine line;
@@ -442,23 +443,12 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
         if (l.synced)
             std::stable_sort(l.lines.begin(), l.lines.end(),
                              [](const LyricLine& a, const LyricLine& b) { return a.startMs < b.startMs; });
-        l.lrcText = lrcFromCueLines(*e);
+        l.lrcText = lrcFromCueLines(*e, offset);
         if (!l.empty()) all.push_back(std::move(l));
     }
-    std::vector<LyricLine> translation;
-    std::vector<Lyrics> sets;
-    for (auto& l : all) {
-        if (l.kind == "translation") {
-            if (translation.empty()) translation = std::move(l.lines);
-            continue;
-        }
-        if (!l.kind.empty() && l.kind != "main") continue;
-        sets.push_back(std::move(l));
-    }
-    if (!sets.empty() && !translation.empty()) sets.front().translation = std::move(translation);
-    std::stable_sort(sets.begin(), sets.end(),
+    std::stable_sort(all.begin(), all.end(),
                      [](const Lyrics& a, const Lyrics& b) { return a.synced && !b.synced; });
-    return sets;
+    return all;
 }
 
 inline Lyrics parseLegacyLyrics(const json::Value& inner) {
@@ -467,43 +457,14 @@ inline Lyrics parseLegacyLyrics(const json::Value& inner) {
     return parseLyricsText(jStr(*items[0], "value"));
 }
 
-inline const LyricLine* translatedLineFor(const std::vector<LyricLine>& translation, long long startMs) {
-    if (startMs < 0) return nullptr;
-    for (const auto& t : translation) {
-        if (t.startMs == startMs && !t.text.empty()) return &t;
-    }
-    return nullptr;
-}
-
-inline std::string lyricsLineWithTranslation(const std::string& line, const std::vector<LyricLine>& translation) {
-    long long ms = 0;
-    if (parseLrcTimeTag(line, ms) == 0) return line + "\n";
-    const LyricLine* translated = translatedLineFor(translation, ms);
-    if (translated == nullptr) return line + "\n";
-    return line + "\n" + lrcTimestamp(ms) + translated->text + "\n";
-}
-
 inline std::string formatLyricsLRC(const Lyrics& l) {
-    std::string base = l.lrcText;
-    if (base.empty()) {
+    std::string out = l.lrcText;
+    if (out.empty()) {
         for (const auto& line : l.lines) {
             if (line.text.empty()) continue;
-            if (line.startMs >= 0) base += lrcTimestamp(line.startMs);
-            base += line.text;
-            base += "\n";
-        }
-    }
-    std::string out;
-    if (l.translation.empty()) {
-        out = std::move(base);
-    } else {
-        std::size_t start = 0;
-        while (start < base.size()) {
-            const std::size_t end = base.find('\n', start);
-            const std::string line = base.substr(start, end == std::string::npos ? std::string::npos : end - start);
-            out += lyricsLineWithTranslation(line, l.translation);
-            if (end == std::string::npos) break;
-            start = end + 1;
+            if (line.startMs >= 0) out += lrcTimestamp(line.startMs);
+            out += line.text;
+            out += '\n';
         }
     }
     while (!out.empty() && out.back() == '\n') out.pop_back();

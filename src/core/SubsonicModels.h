@@ -145,10 +145,8 @@ struct LyricLine {
 struct Lyrics {
     bool                   synced = false;
     std::string            lang;
-    std::string            kind;
     std::string            lrcText;
     std::vector<LyricLine> lines;
-    std::vector<LyricLine> translation;
 
     bool empty() const { return lines.empty(); }
 };

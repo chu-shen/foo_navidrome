@@ -69,6 +69,7 @@ inside foobar2000, no Python or command line.
 - Appears under **Preferences › Media Library › Library viewers** alongside Album List / Artist View, and can also be docked as a panel in the main window layout: **Navidrome Browser** in the Default UI element picker on Windows (*View › Layout › Enable layout editing mode*, right-click › *Replace UI Element…*) or as a [Columns UI](https://github.com/reupen/columns_ui) panel (*Panels › Navidrome Browser*), `navidrome` in **View › Layout › Edit Layout…** on macOS
 - **Lyrics on Windows** in a native **Navidrome Lyrics** panel (Default UI and Columns UI), or through [ESLyric](https://github.com/ESLyric/release) — see [Lyrics (Windows)](#lyrics-windows)
 - **Lyrics on macOS** in a native **Navidrome Lyrics** layout panel — see [Lyrics (macOS)](#lyrics-macos)
+- **Lyrics in any player that reads tags** — every track carries `%syncedlyrics%`/`%lyrics%`, so [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000) and other tag-reading players show them too — see [Lyrics in any player that reads tags](#lyrics-in-any-player-that-reads-tags)
 - **Works with [JS Panel](https://github.com/santiagorod92/foo_js_panel)**: scripts see your server's tracks next to the Media Library (`fb.GetLibraryItems()`), get an artist's biography and image (`navidrome.GetArtistInfoAsync`) and search the server (`navidrome.SearchAsync`), which JS Panel's Eole conversion uses for its library views and artist photos
 - **Instant Mix** from any playlist track (right-click › Navidrome › Instant Mix) or any song, album or artist in the browser — plays similar songs in a dedicated *Instant Mix* playlist — plus **AudioMuse-AI** Text Search, Instant Playlist, Song Alchemy and Smart Fade — see [Instant Mix and AudioMuse-AI](#instant-mix-and-audiomuse-ai)
 
@@ -108,13 +109,16 @@ ESLyric doesn't exist on macOS, so foo_navidrome ships its own lyrics panel:
 
 Lyrics come from Navidrome's `getLyricsBySongId.view` (embedded or sidecar `.lrc` lyrics on the server). When the server has timings, the current line is highlighted and kept centred as the song plays; otherwise the lyrics show as plain text. On servers without that endpoint it falls back to the classic artist/title `getLyrics.view` lookup. Lyrics are cached for the session, so replaying a track doesn't refetch. Windows' panel works the same way.
 
-### Lyrics in other players (Gatefold and anything else that reads tags)
-
-Lyrics are also exposed as ordinary track metadata (`%syncedlyrics%` for timed LRC text, `%lyrics%` otherwise), so a player that reads tags instead of calling Navidrome — [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000)'s now-playing screen, for example — shows them without falling back to its own online lookup. They are read from the `.lrc` / `.elrc` / `.txt` file next to the track, through the same path mapping as **Local Playback**, and from Navidrome's lyrics API when that file isn't there. Nothing is written to your audio files or their tags.
-
-A `navidrome://` track has no file of its own, so the lyrics are fetched when the track is opened for playback. **Preferences › Tools › Navidrome › Wait for lyrics on first play** is on by default and lets that first play wait up to a second for the server's lyrics, so the first screen already has them; with it off playback starts at once and the server lyrics are skipped on that first screen, so such a player falls back to its own online lyrics source. Tracks you already played come from the session cache instantly. Word-level timings survive either way: a `.lrc`/`.elrc` sidecar is used verbatim, and the server request asks for OpenSubsonic `songLyrics` v2 when the server offers it. When the server also returns a translation (`kind: translation`, e.g. from a TTML or NetEase source), each translated line is inserted under its original at the same timestamp; word-level timings of the original are kept. Tracks inside an archive or a CUE sheet always come from the server, because one sidecar file cannot hold one lyric per member.
-
 Other components can read the same lyrics through the `navidrome_lyrics_api` service (both platforms). [foo_ui_panels](https://github.com/santiagorod92/foo_ui_panels)' lyrics panel uses it, so Panels UI skins show your server's lyrics on Windows and macOS.
+
+## Lyrics in any player that reads tags
+
+Besides the **Navidrome Lyrics** panel and the ESLyric bridge, foo_navidrome can expose a track's lyrics as ordinary metadata: `%syncedlyrics%` when the text is time-stamped, `%lyrics%` otherwise. The panel and ESLyric each ask Navidrome for the lyrics themselves; here they travel with the track, so any player that renders lyrics from tags — [Gatefold](https://github.com/DEVIROYrus/gatefold-foobar2000)'s now-playing screen is one example — shows them without a lookup of its own. Nothing is written to your audio files or their tags.
+
+The text comes from a `.lrc`, `.elrc` or `.txt` file beside the track's own file on this machine, resolved through the same path mappings as [Local Playback](#local-playback) (Local Playback itself can stay off, but the server's **Report Real Path** must be on for this player), and from Navidrome's lyrics when there is no such file. A sidecar is read as it is: its word-level timings and its encoding (UTF-8, or UTF-16 with a byte-order mark) are kept, and a timed sidecar wins over an untimed one. From the server, the lookup asks for OpenSubsonic `songLyrics` v2 when the server offers it, so word-level timings survive there too; the panel's own request stays on the plain version.
+
+A `navidrome://` track has no file of its own, so its info is built when it is opened for playback, and that first play is where the wait comes in. **Preferences › Tools › Navidrome › Load lyrics before playback starts** is off by default: turn it on and a track's first play waits up to a second for the lyrics, so the first screen already has them. With it off, playback starts immediately and that first play has no lyrics, so a tag-reading player uses its own source; later plays in the same session serve them from the cache without waiting.
+
 
 ## Instant Mix and AudioMuse-AI
 

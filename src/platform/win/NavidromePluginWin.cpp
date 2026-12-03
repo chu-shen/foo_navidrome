@@ -205,7 +205,7 @@ public:
         SetDlgItemText(IDC_USER, L"");
         SetDlgItemText(IDC_PASS, L"");
         CheckDlgButton(IDC_SCROBBLE, BST_CHECKED);
-        CheckDlgButton(IDC_LYRICS_WAIT, BST_CHECKED);
+        CheckDlgButton(IDC_LYRICS_WAIT, BST_UNCHECKED);
         CheckDlgButton(IDC_VERBOSE, BST_UNCHECKED);
         m_format.SetCurSel(0);
         m_bitrate.SetCurSel(0);
@@ -407,9 +407,10 @@ private:
         HWND hdr    = make(L"BUTTON", trw("Custom Headers…").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_HEADERS);
         HWND scr    = make(L"BUTTON", trw("Report plays to Navidrome (scrobbling)").c_str(),
                            WS_TABSTOP|BS_AUTOCHECKBOX, IDC_SCROBBLE);
-        HWND lyrWait = make(L"BUTTON", trw("Wait for lyrics on first play").c_str(),
+        HWND lyrWait = make(L"BUTTON", trw("Load lyrics before playback starts").c_str(),
                             WS_TABSTOP|BS_AUTOCHECKBOX, IDC_LYRICS_WAIT);
-        HWND lyrHint = make(L"STATIC", trw("Off: no wait; the server lyrics are skipped on the first screen.").c_str(),
+        HWND lyrHint = make(L"STATIC",
+                            trw("For players that show lyrics from tags (e.g. Gatefold). On: a track's first play waits up to 1 s. Off: no lyrics on that play.").c_str(),
                             SS_LEFT|SS_NOPREFIX);
 
         m_format.Create(*this, CWindow::rcDefault, nullptr,
@@ -502,7 +503,13 @@ private:
         place(hdr, x, y, fitWidth(hdr, s, 24, 100), rowH);    y += step;
         place(scr, x, y, fitWidth(scr, s, 24), rowH);         y += rowH + s(4);
         place(lyrWait, x, y, fitWidth(lyrWait, s, 24), rowH); y += rowH + s(4);
-        place(lyrHint, x, y, textWidth(lyrHint) + s(4), lineH); y += lineH + s(8);
+        {
+            CRect pageRect;
+            GetClientRect(&pageRect);
+            const int hintW = (std::max)(s(300), pageRect.Width() - x - pad);
+            place(lyrHint, x, y, hintW, lineH * 3);
+        }
+        y += lineH * 3 + s(8);
         label(lblFmt, y);   place(m_format,  x, y, s(240), s(220));  y += step;
         label(lblRate, y);  place(m_bitrate, x, y, s(240), s(220));  y += step;
         label(lblLang, y);  place(m_language, x, y, s(240), s(220));  y += rowH + s(4);

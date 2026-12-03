@@ -77,7 +77,8 @@ public:
     AlbumInfo          getAlbumInfo(const std::string& albumId, std::string& outError);
     std::vector<Song>  getTopSongs(const std::string& artistName, int count, std::string& outError);
     Lyrics             getLyrics(const std::string& songId, const std::string& artist,
-                                 const std::string& title, std::string& outError);
+                                 const std::string& title, std::string& outError,
+                                 bool wordTimings = false);
     bool setStarred(bool starred, const std::string& itemId, StarKind kind, std::string& outError);
     bool setRating(int rating, const std::string& songId, std::string& outError);
     bool getSong(const std::string& songId, Song& out, std::string& outError);

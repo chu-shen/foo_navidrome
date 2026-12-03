@@ -277,30 +277,22 @@ TEST_CASE(testLyricsScrollToCenter) {
 }
 
 TEST_CASE(testLyricsCueLines) {
-    const auto inner = parseJson(R"({"lyricsList":{"structuredLyrics":[{"synced":true,"line":[{"start":1000,"value":"Hello world"}],"cueLine":[{"start":1000,"value":"Hello world","cue":[{"start":1000,"value":"Hello"},{"start":1400,"value":"world"}]}]}]}})");
+    const auto inner = parseJson(R"({"lyricsList":{"structuredLyrics":[{"synced":true,"offset":500,"line":[{"start":1000,"value":"Hello world"}],"cueLine":[{"start":1000,"value":"Hello world","cue":[{"start":1000,"value":"Hello"},{"start":1400,"value":"world"}]}]}]}})");
     const auto sets = navidrome::parseLyricsList(inner);
     check(sets.size() == 1 && sets[0].synced, "one synced set");
-    check(sets[0].lrcText == "[00:01.00]<00:01.00>Hello <00:01.40>world", "cue lines become word-level LRC");
+    check(sets[0].lines[0].startMs == 500, "the line start has the offset subtracted");
+    check(sets[0].lrcText == "[00:00.50]<00:00.50>Hello <00:00.90>world",
+          "cue lines become word-level LRC in the line's clock");
     check(navidrome::formatLyricsLRC(sets[0]) == sets[0].lrcText, "formatLyricsLRC prefers the word-level text");
-}
 
-TEST_CASE(testLyricsTranslation) {
-    const auto inner = parseJson(R"({"lyricsList":{"structuredLyrics":[{"kind":"main","synced":true,"line":[{"start":1000,"value":"Original"}]},{"kind":"translation","synced":true,"lang":"zh-hans","line":[{"start":1000,"value":"译文"}]}]}})");
-    const auto sets = navidrome::parseLyricsList(inner);
-    check(sets.size() == 1, "the translation set folds into the main one");
-    check(sets[0].translation.size() == 1, "translation lines are kept");
-    check(navidrome::formatLyricsLRC(sets[0]) == "[00:01.00]Original\n[00:01.00]译文",
-          "each translated line follows its original at the same timestamp");
-}
+    const auto valueOnly = navidrome::parseLyricsList(parseJson(
+        R"({"lyricsList":{"structuredLyrics":[{"synced":true,"line":[{"start":0,"value":"a"}],"cueLine":[{"start":0,"value":"a"}]}]}})"));
+    check(valueOnly.size() == 1 && valueOnly[0].lrcText == "[00:00.00]a",
+          "a cue line without word cues keeps its value");
 
-TEST_CASE(testLyricsTranslationKeepsWordTiming) {
-    navidrome::Lyrics l;
-    l.synced = true;
-    l.lrcText = "[00:01.00]<00:01.00>O<00:01.20>rig";
-    l.lines.push_back({ 1000, "Orig" });
-    l.translation.push_back({ 1000, "译" });
-    check(navidrome::formatLyricsLRC(l) == "[00:01.00]<00:01.00>O<00:01.20>rig\n[00:01.00]译",
-          "the translated line follows a word-timed line and the word stamps stay");
+    const auto clamped = navidrome::parseLyricsList(parseJson(
+        R"({"lyricsList":{"structuredLyrics":[{"synced":true,"offset":500,"line":[{"start":100,"value":"a"}],"cueLine":[{"start":100,"value":"a","cue":[{"start":100,"value":"a"}]}]}]}})"));
+    check(clamped.size() == 1 && clamped[0].lrcText == "[00:00.00]<00:00.00>a", "an early start never goes negative");
 }
 
 TEST_CASE(testLyricsMetaText) {
@@ -331,5 +323,87 @@ TEST_CASE(testLyricsMetaText) {
     check(dotted.size() == 3 && dotted[0] == "/music/a.b/Song.lrc", "a dot in a folder name is kept");
     const auto noExtension = lyricsSidecarCandidates("/music/Song");
     check(noExtension.size() == 3 && noExtension[2] == "/music/Song.txt", "a file without an extension works");
+}
+
+TEST_CASE(testLyricsWordTimingsRequest) {
+    navidrome::lyricsCache().clear();
+    FakeBrowserClient fc;
+    fc.lyrics.lines = { {-1, "hello"} };
+    std::string err;
+    const std::string uri = "navidrome://track/w1";
+
+    navidrome::lyricsForTrackURI(fc, uri, err);
+    check(fc.calls.size() == 1 && fc.calls[0] == "getLyrics:w1::", "the panel lookup asks for plain lines");
+    navidrome::lyricsForTrackURI(fc, uri, err, true);
+    check(fc.calls.size() == 3 && fc.calls[1] == "getLyrics:w1::" && fc.calls[2] == "getLyrics:wordTimings",
+          "the metadata lookup asks for word timings even when the plain answer is cached");
+    navidrome::lyricsForTrackURI(fc, uri, err, true);
+    check(fc.calls.size() == 3, "word-timed answers are cached too");
+    navidrome::lyricsCache().clear();
+}
+
+TEST_CASE(testLyricsSidecarBytes) {
+    using navidrome::decodeLyricsBytes;
+    check(decodeLyricsBytes("[00:01.00]hi\r\n[00:02.00]there\r\n\r\n") == "[00:01.00]hi\n[00:02.00]there",
+          "CRLF becomes LF and the trailing blank line is dropped");
+    check(decodeLyricsBytes("\xEF\xBB\xBF[00:01.00]hi") == "[00:01.00]hi", "a UTF-8 BOM is dropped");
+    check(decodeLyricsBytes("a\rb") == "a\nb", "a lone CR starts a new line");
+
+    std::string utf16le("\xFF\xFE", 2);
+    for (const char c : std::string("[00:01.00]hi")) {
+        utf16le += c;
+        utf16le += '\0';
+    }
+    check(decodeLyricsBytes(utf16le) == "[00:01.00]hi", "UTF-16LE with a BOM is converted");
+
+    std::string utf16be("\xFE\xFF", 2);
+    for (const char c : std::string("hi")) {
+        utf16be += '\0';
+        utf16be += c;
+    }
+    check(decodeLyricsBytes(utf16be) == "hi", "UTF-16BE with a BOM is converted");
+
+    std::string surrogate("\xFF\xFE", 2);
+    surrogate += '\x3D';
+    surrogate += '\xD8';
+    surrogate += '\x00';
+    surrogate += '\xDE';
+    check(decodeLyricsBytes(surrogate) == "\xF0\x9F\x98\x80", "a surrogate pair becomes one code point");
+
+    check(decodeLyricsBytes(std::string("a\0b", 3)).empty(), "NUL bytes reject the file");
+    check(decodeLyricsBytes(std::string(navidrome::kLyricsTextLimit + 1, 'x')).empty(),
+          "an oversized file is rejected");
+
+    const navidrome::LyricsSidecarHit timed = navidrome::readLyricsSidecar(
+        "/music/Song.flac", [](const std::string& path) -> std::string {
+            if (path == "/music/Song.lrc") return "plain words";
+            if (path == "/music/Song.elrc") return "[00:01.00]timed";
+            return {};
+        });
+    check(timed.path == "/music/Song.elrc" && timed.text == "[00:01.00]timed",
+          "a timed sidecar wins over a plain one");
+
+    const navidrome::LyricsSidecarHit plain = navidrome::readLyricsSidecar(
+        "/music/Song.flac", [](const std::string& path) -> std::string {
+            return path == "/music/Song.txt" ? "plain words" : std::string();
+        });
+    check(plain.path == "/music/Song.txt" && plain.text == "plain words",
+          "a plain sidecar is used when no timed one exists");
+    check(navidrome::readLyricsSidecar("/music/Song.flac",
+                                       [](const std::string&) { return std::string(); }).text.empty(),
+          "no sidecar: nothing");
+}
+
+TEST_CASE(testServerInfoExtensionVersion) {
+    navidrome::ServerInfo caps;
+    caps.openSubsonic = true;
+    caps.extensionsKnown = true;
+    caps.extensions.push_back({ "songLyrics", { 1 } });
+    check(!caps.hasExtensionVersion("songLyrics", 2), "v1 only: no word timings");
+    check(caps.hasExtensionVersion("songLyrics", 1), "v1 advertised");
+    caps.extensions.clear();
+    caps.extensions.push_back({ "songLyrics", { 1, 2 } });
+    check(caps.hasExtensionVersion("songLyrics", 2), "v2 advertised");
+    check(!caps.hasExtensionVersion("missing", 1), "unknown extension: false");
 }
 }

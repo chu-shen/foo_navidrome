@@ -457,18 +457,20 @@ LyricsCache& lyricsCache() {
     return cache;
 }
 
-Lyrics lyricsForTrackURI(IBrowserClient& client, const std::string& uri, std::string& outError) {
+Lyrics lyricsForTrackURI(IBrowserClient& client, const std::string& uri, std::string& outError,
+                         bool wordTimings) {
     const TrackURI t = parseTrackURI(uri);
     if (t.id.empty()) return {};
+    const std::string key = wordTimings ? t.id + "#w" : t.id;
     Lyrics l;
-    if (lyricsCache().get(t.id, l)) return l;
+    if (lyricsCache().get(key, l)) return l;
     std::string err;
-    l = client.getLyrics(t.id, t.artist, t.title, err);
+    l = client.getLyrics(t.id, t.artist, t.title, err, wordTimings);
     if (!err.empty()) {
         outError = err;
         return {};
     }
-    lyricsCache().put(t.id, l);
+    lyricsCache().put(key, l);
     return l;
 }
 
