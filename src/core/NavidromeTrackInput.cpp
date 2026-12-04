@@ -641,6 +641,10 @@ std::shared_ptr<LyricsJob> startLyricsJob(const navidrome::TrackURI& track) {
 }
 
 std::string lyricsTextForTrack(const navidrome::TrackURI& track, abort_callback& abort) {
+    navidrome::Lyrics cached;
+    if (navidrome::lyricsCache().get(track.id, cached))
+        return navidrome::formatLyricsLRC(
+            cached, track.duration > 0.0 ? static_cast<long long>(track.duration * 1000.0) : -1);
     const auto job = startLyricsJob(track);
     std::unique_lock<std::mutex> lock(job->mutex);
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kLyricsWaitMs);
