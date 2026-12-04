@@ -148,6 +148,7 @@ struct Lyrics {
     std::string            lrcText;
     std::vector<LyricLine> lines;
     std::vector<LyricLine> translation;
+    long long              endMs = -1;
 
     bool empty() const { return lines.empty(); }
 };

@@ -447,6 +447,11 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
             std::stable_sort(l.lines.begin(), l.lines.end(),
                              [](const LyricLine& a, const LyricLine& b) { return a.startMs < b.startMs; });
         l.lrcText = lrcFromCueLines(*e, offset);
+        for (auto* cueLine : (*e)["cueLine"].items()) {
+            if (!cueLine->has("end")) continue;
+            const long long end = (std::max)(0LL, jLong(*cueLine, "end") - offset);
+            if (end > l.endMs) l.endMs = end;
+        }
         if (l.empty()) continue;
         if (kind == "translation") translations.push_back(std::move(l));
         else if (kind.empty() || kind == "main") all.push_back(std::move(l));
@@ -500,18 +505,33 @@ inline std::string formatLyricsLRC(const Lyrics& l) {
     }
     std::string out;
     for (std::size_t i = 0; i < base.size(); ++i) {
-        if (base[i].start >= 0) out += lrcTimestamp(base[i].start);
-        out += base[i].text;
         std::string translated;
-        if (!l.translation.empty() && base[i].start >= 0
-            && translatedTextFor(l.translation, base[i].start, translated)) {
-            long long at = base[i].start;
-            if (i + 1 < base.size() && base[i + 1].start >= at) at = base[i + 1].start;
-            out += '\n';
+        const bool hasTranslation = !l.translation.empty() && base[i].start >= 0
+            && translatedTextFor(l.translation, base[i].start, translated);
+        long long at = base[i].start;
+        bool above = false;
+        if (hasTranslation) {
+            if (i + 1 < base.size() && base[i + 1].start >= base[i].start) {
+                at = base[i + 1].start;
+            } else if (l.endMs > base[i].start) {
+                at = l.endMs;
+            } else {
+                above = true;
+            }
+        }
+        if (above) {
             out += lrcTimestamp(at);
             out += translated;
+            out += '\n';
         }
+        if (base[i].start >= 0) out += lrcTimestamp(base[i].start);
+        out += base[i].text;
         out += '\n';
+        if (hasTranslation && !above) {
+            out += lrcTimestamp(at);
+            out += translated;
+            out += '\n';
+        }
     }
     while (!out.empty() && out.back() == '\n') out.pop_back();
     return out;

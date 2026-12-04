@@ -305,8 +305,22 @@ TEST_CASE(testLyricsTranslationInterleaved) {
     check(navidrome::formatLyricsLRC(sets[0]) ==
           "[00:01.00]one\n[00:02.00]\xE4\xB8\x80\n"
           "[00:02.00]two\n[00:03.00]\xE4\xBA\x8C\n"
-          "[00:03.00]three\n[00:03.00]\xE4\xB8\x89",
+          "[00:03.00]\xE4\xB8\x89\n[00:03.00]three",
           "each translation sits under its line, on the next line's timestamp");
+}
+
+TEST_CASE(testLyricsTranslationLastLine) {
+    const auto sets = navidrome::parseLyricsList(parseJson(
+        R"({"lyricsList":{"structuredLyrics":[
+            {"kind":"main","synced":true,
+             "line":[{"start":1000,"value":"one"},{"start":2000,"value":"two"}],
+             "cueLine":[{"start":1000,"value":"one","end":1500},
+                       {"start":2000,"value":"two","end":2500}]},
+            {"kind":"translation","synced":true,"line":[{"start":1000,"value":"yi"},{"start":2000,"value":"er"}]}]}})"));
+    check(sets.size() == 1 && sets[0].endMs == 2500, "the server's line end is parsed");
+    check(navidrome::formatLyricsLRC(sets[0]) ==
+          "[00:01.00]one\n[00:02.00]yi\n[00:02.00]two\n[00:02.50]er",
+          "the final line has no next timestamp, so its translation uses the line end the server reports");
 }
 
 TEST_CASE(testLyricsTranslationWordTiming) {
@@ -318,7 +332,7 @@ TEST_CASE(testLyricsTranslationWordTiming) {
             {"kind":"translation","synced":true,"line":[{"start":1234,"value":"jia"},{"start":5000,"value":"yi"}]}]}})"));
     check(navidrome::formatLyricsLRC(sets[0]) ==
           "[00:01.23]<00:01.23>a <00:01.50>b\n[00:05.00]jia\n"
-          "[00:05.00]<00:05.00>c <00:05.20>d\n[00:05.00]yi",
+          "[00:05.00]yi\n[00:05.00]<00:05.00>c <00:05.20>d",
           "word stamps survive and a centisecond-truncated line still finds its translation");
 }
 
