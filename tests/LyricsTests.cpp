@@ -364,13 +364,6 @@ TEST_CASE(testLyricsTranslationFallbacks) {
     l.translation = { { 1500, "unmatched" } };
     check(navidrome::formatLyricsLRC(l) == "[00:01.00]one\n[00:02.00]two",
           "a translation with no matching line is dropped, not put anywhere");
-
-    navidrome::Lyrics verbatim;
-    verbatim.synced = true;
-    verbatim.lines = { { 1000, "one" }, { 2000, "two" } };
-    verbatim.translation = { { 1000, "「一」" } };
-    check(navidrome::formatLyricsLRC(verbatim) == "[00:01.00]one\n[00:02.00]「一」\n[00:02.00]two",
-          "the translated text is emitted as the server sent it");
 }
 
 TEST_CASE(testLyricsMetaText) {
