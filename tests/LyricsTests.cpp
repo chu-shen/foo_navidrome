@@ -330,8 +330,8 @@ TEST_CASE(testLyricsTranslationLastLine) {
           "[00:01.00]one\n[00:02.00]yi\n[00:02.00]two\n[00:02.00]er",
           "without a line end the final translation keeps the line's timestamp and follows the original");
     check(navidrome::formatLyricsLRC(withoutEnd[0], 4000) ==
-          "[00:01.00]one\n[00:02.00]yi\n[00:02.00]two\n[00:04.00]er",
-          "a known track end carries the final translation to the end of the song");
+          "[00:01.00]one\n[00:02.00]yi\n[00:02.00]two\n[00:05.00]er",
+          "a known track end carries the final translation past the end of the song");
 }
 
 TEST_CASE(testLyricsTranslationWordTiming) {

@@ -516,7 +516,7 @@ inline std::string formatLyricsLRC(const Lyrics& l, long long trackEndMs = -1) {
             } else if (l.endMs > base[i].start) {
                 at = l.endMs;
             } else if (trackEndMs > base[i].start) {
-                at = trackEndMs;
+                at = trackEndMs + 1000;
             }
             out += '\n';
             out += lrcTimestamp(at);
