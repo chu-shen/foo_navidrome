@@ -580,8 +580,7 @@ std::vector<Song> SubsonicCore::getTopSongs(const std::string& artistName, int c
 }
 
 Lyrics SubsonicCore::getLyrics(const std::string& songId, const std::string& artist,
-                              const std::string& title, std::string& outError,
-                              bool wordTimings) {
+                              const std::string& title, std::string& outError) {
     const std::string server = m_settings.load().serverUrl;
     bool byIdSupported;
     {
@@ -594,7 +593,7 @@ Lyrics SubsonicCore::getLyrics(const std::string& songId, const std::string& art
         if (caps.lacksExtension("songLyrics")) {
             byIdSupported = false;
             NAVIDROME_LOG("Lyrics", "server lacks songLyrics — using getLyrics.view (artist/title)");
-        } else if (wordTimings && caps.hasExtensionVersion("songLyrics", 2)) {
+        } else if (caps.hasExtensionVersion("songLyrics", 2)) {
             enhanced = true;
         }
     }

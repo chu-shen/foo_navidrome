@@ -159,10 +159,8 @@ struct FakeBrowserClient : navidrome::IBrowserClient {
         navidrome::Song s; s.id = "s-top"; s.title = "Top"; return { s };
     }
     navidrome::Lyrics getLyrics(const std::string& id, const std::string& artist,
-                                const std::string& title, std::string& e,
-                                bool wordTimings = false) override {
+                                const std::string& title, std::string& e) override {
         calls.push_back("getLyrics:" + id + ":" + artist + ":" + title);
-        if (wordTimings) calls.push_back("getLyrics:wordTimings");
         e = error;
         if (!error.empty()) return {};
         return lyrics;

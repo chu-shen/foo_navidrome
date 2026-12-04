@@ -2,7 +2,6 @@
 #include "../src/core/SubsonicCore.h"
 #include "../src/core/NavidromeBrowserModel.h"
 #include "../src/core/LyricsPanel.h"
-#include "../src/core/LyricsSidecar.h"
 #include "FakeBrowserClient.h"
 
 #include <string>
@@ -376,7 +375,6 @@ TEST_CASE(testLyricsTranslationFallbacks) {
 
 TEST_CASE(testLyricsMetaText) {
     using navidrome::formatLyricsLRC;
-    using navidrome::lyricsSidecarCandidates;
     using navidrome::lyricsTextHasTimestamps;
 
     navidrome::Lyrics synced;
@@ -392,85 +390,6 @@ TEST_CASE(testLyricsMetaText) {
     plain.lines.push_back({ -1, "Line two" });
     check(formatLyricsLRC(plain) == "Line one\nLine two", "unsynced text carries no timestamps");
     check(!lyricsTextHasTimestamps(formatLyricsLRC(plain)), "unsynced text is detected as unsynced");
-
-    const auto candidates = lyricsSidecarCandidates("Q:\\Music\\Song.flac");
-    check(candidates.size() == 3, "three sidecar extensions are tried");
-    check(candidates.size() == 3 && candidates[0] == "Q:\\Music\\Song.lrc", "lrc sits beside the audio file");
-    check(candidates.size() == 3 && candidates[1] == "Q:\\Music\\Song.elrc", "elrc sits beside the audio file");
-    check(candidates.size() == 3 && candidates[2] == "Q:\\Music\\Song.txt", "txt sits beside the audio file");
-    const auto dotted = lyricsSidecarCandidates("/music/a.b/Song");
-    check(dotted.size() == 3 && dotted[0] == "/music/a.b/Song.lrc", "a dot in a folder name is kept");
-    const auto noExtension = lyricsSidecarCandidates("/music/Song");
-    check(noExtension.size() == 3 && noExtension[2] == "/music/Song.txt", "a file without an extension works");
-}
-
-TEST_CASE(testLyricsWordTimingsRequest) {
-    navidrome::lyricsCache().clear();
-    FakeBrowserClient fc;
-    fc.lyrics.lines = { {-1, "hello"} };
-    std::string err;
-    const std::string uri = "navidrome://track/w1";
-
-    navidrome::lyricsForTrackURI(fc, uri, err);
-    check(fc.calls.size() == 1 && fc.calls[0] == "getLyrics:w1::", "the panel lookup asks for plain lines");
-    navidrome::lyricsForTrackURI(fc, uri, err, true);
-    check(fc.calls.size() == 3 && fc.calls[1] == "getLyrics:w1::" && fc.calls[2] == "getLyrics:wordTimings",
-          "the metadata lookup asks for word timings even when the plain answer is cached");
-    navidrome::lyricsForTrackURI(fc, uri, err, true);
-    check(fc.calls.size() == 3, "word-timed answers are cached too");
-    navidrome::lyricsCache().clear();
-}
-
-TEST_CASE(testLyricsSidecarBytes) {
-    using navidrome::decodeLyricsBytes;
-    check(decodeLyricsBytes("[00:01.00]hi\r\n[00:02.00]there\r\n\r\n") == "[00:01.00]hi\n[00:02.00]there",
-          "CRLF becomes LF and the trailing blank line is dropped");
-    check(decodeLyricsBytes("\xEF\xBB\xBF[00:01.00]hi") == "[00:01.00]hi", "a UTF-8 BOM is dropped");
-    check(decodeLyricsBytes("a\rb") == "a\nb", "a lone CR starts a new line");
-
-    std::string utf16le("\xFF\xFE", 2);
-    for (const char c : std::string("[00:01.00]hi")) {
-        utf16le += c;
-        utf16le += '\0';
-    }
-    check(decodeLyricsBytes(utf16le) == "[00:01.00]hi", "UTF-16LE with a BOM is converted");
-
-    std::string utf16be("\xFE\xFF", 2);
-    for (const char c : std::string("hi")) {
-        utf16be += '\0';
-        utf16be += c;
-    }
-    check(decodeLyricsBytes(utf16be) == "hi", "UTF-16BE with a BOM is converted");
-
-    std::string surrogate("\xFF\xFE", 2);
-    surrogate += '\x3D';
-    surrogate += '\xD8';
-    surrogate += '\x00';
-    surrogate += '\xDE';
-    check(decodeLyricsBytes(surrogate) == "\xF0\x9F\x98\x80", "a surrogate pair becomes one code point");
-
-    check(decodeLyricsBytes(std::string("a\0b", 3)).empty(), "NUL bytes reject the file");
-    check(decodeLyricsBytes(std::string(navidrome::kLyricsTextLimit + 1, 'x')).empty(),
-          "an oversized file is rejected");
-
-    const navidrome::LyricsSidecarHit timed = navidrome::readLyricsSidecar(
-        "/music/Song.flac", [](const std::string& path) -> std::string {
-            if (path == "/music/Song.lrc") return "plain words";
-            if (path == "/music/Song.elrc") return "[00:01.00]timed";
-            return {};
-        });
-    check(timed.path == "/music/Song.elrc" && timed.text == "[00:01.00]timed",
-          "a timed sidecar wins over a plain one");
-
-    const navidrome::LyricsSidecarHit plain = navidrome::readLyricsSidecar(
-        "/music/Song.flac", [](const std::string& path) -> std::string {
-            return path == "/music/Song.txt" ? "plain words" : std::string();
-        });
-    check(plain.path == "/music/Song.txt" && plain.text == "plain words",
-          "a plain sidecar is used when no timed one exists");
-    check(navidrome::readLyricsSidecar("/music/Song.flac",
-                                       [](const std::string&) { return std::string(); }).text.empty(),
-          "no sidecar: nothing");
 }
 
 TEST_CASE(testServerInfoExtensionVersion) {

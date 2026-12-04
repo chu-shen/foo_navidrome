@@ -73,8 +73,8 @@ public:
         return m_core.getTopSongs(name, n, e);
     }
     Lyrics getLyrics(const std::string& id, const std::string& artist, const std::string& title,
-                     std::string& e, bool wordTimings = false) override {
-        return m_core.getLyrics(id, artist, title, e, wordTimings);
+                     std::string& e) override {
+        return m_core.getLyrics(id, artist, title, e);
     }
     SearchResults search(const std::string& query, std::string& e) override {
         return m_core.search(query, e);

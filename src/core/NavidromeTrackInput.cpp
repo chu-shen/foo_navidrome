@@ -35,16 +35,12 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <cstring>
 #include <cstdlib>
 #include <thread>
 #include <SDK/play_callback.h>
 #include "NavidromeBrowserModel.h"
-#include "LyricsSidecar.h"
 
 void navidrome::applyTrackInfo(const TrackURI& t, file_info& info) {
     for (const auto& f : trackMetaFields(t)) info.meta_add(f.first.c_str(), f.second.c_str());
@@ -609,183 +605,70 @@ void navidrome::seekWhenReady(double positionSeconds) {
 
 namespace {
 
-struct LyricsFetch {
+constexpr int         kLyricsWaitMs    = 1000;
+constexpr std::size_t kLyricsMetaLimit = 256 * 1024;
+
+struct LyricsJob {
     std::mutex              mutex;
     std::condition_variable cv;
     bool                    done = false;
+    std::string             text;
 };
 
-constexpr int         kLyricsWaitMs    = 1000;
-constexpr std::size_t kLyricsCacheSize = 256;
-
-struct LyricsText {
-    std::string text;
-    std::string sidecarPath;
-    int64_t     sidecarTime = 0;
-};
-
-std::mutex g_lyricsMutex;
-std::unordered_map<std::string, LyricsText> g_lyricsText;
-std::unordered_map<std::string, std::shared_ptr<LyricsFetch>> g_lyricsFetches;
-std::string g_lyricsForUrl;
-
-std::string readLyricsFileBytes(const std::string& path) {
-    std::ifstream in(navidrome::offline::fsPath(path), std::ios::binary);
-    if (!in) return {};
-    in.seekg(0, std::ios::end);
-    const std::streamoff size = in.tellg();
-    if (size <= 0 || size > static_cast<std::streamoff>(navidrome::kLyricsTextLimit * 2 + 4)) return {};
-    in.seekg(0, std::ios::beg);
-    if (!in) return {};
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-}
-
-int64_t lyricsFileTime(const std::string& path) {
-    try {
-        return std::filesystem::last_write_time(navidrome::offline::fsPath(path)).time_since_epoch().count();
-    } catch (...) {
-        return 0;
-    }
-}
-
-navidrome::LyricsSidecarHit sidecarLyrics(const std::string& id) {
-    const auto mappings = navidrome::parsePathMappings(navidrome::cfg_local_paths.get().c_str());
-    if (mappings.empty()) return {};
-    const LocalPathLookup lookup = mappedLocalPath(serverTrackFor(id), mappings);
-    if (lookup.status != LocalPathStatus::Ok) return {};
-    return navidrome::readLyricsSidecar(lookup.path, readLyricsFileBytes);
-}
-
-bool lyricsTextUnchanged(const LyricsText& text) {
-    if (text.sidecarPath.empty()) return true;
-    return lyricsFileTime(text.sidecarPath) == text.sidecarTime;
-}
-
-void storeLyricsText(const std::string& id, const LyricsText& text) {
-    std::lock_guard<std::mutex> lock(g_lyricsMutex);
-    const auto existing = g_lyricsText.find(id);
-    if (existing != g_lyricsText.end()) {
-        existing->second = text;
-        return;
-    }
-    if (g_lyricsText.size() >= kLyricsCacheSize) g_lyricsText.erase(g_lyricsText.begin());
-    g_lyricsText.emplace(id, text);
-}
-
-void runLyricsFetch(const navidrome::TrackURI& track, const std::shared_ptr<LyricsFetch>& fetch) {
-    navidrome::dbg::runGuarded("Lyrics", "lyrics fetch", [&] {
-        const std::string serverUrl = navidrome::cfg_server_url.get().c_str();
-        struct Finish {
-            std::string                  id;
-            std::shared_ptr<LyricsFetch> fetch;
-            ~Finish() {
-                {
-                    std::lock_guard<std::mutex> lock(g_lyricsMutex);
-                    g_lyricsFetches.erase(id);
-                }
-                {
-                    std::lock_guard<std::mutex> lock(fetch->mutex);
-                    fetch->done = true;
-                }
-                fetch->cv.notify_all();
-            }
-        } finish{ track.id, fetch };
-
-        LyricsText text;
-        bool resolved = false;
-        const navidrome::LyricsSidecarHit hit = sidecarLyrics(track.id);
-        if (!hit.text.empty()) {
-            text.text = hit.text;
-            text.sidecarPath = hit.path;
-            text.sidecarTime = lyricsFileTime(hit.path);
-            resolved = true;
-            NAVIDROME_LOG("Lyrics", "id=" + track.id + " sidecar " + localFileName(hit.path)
-                          + " bytes=" + std::to_string(text.text.size()));
-        } else {
+std::shared_ptr<LyricsJob> startLyricsJob(const navidrome::TrackURI& track) {
+    auto job = std::make_shared<LyricsJob>();
+    std::thread([track, job] {
+        std::string text;
+        navidrome::dbg::runGuarded("Lyrics", "lyrics fetch", [&] {
             std::string error;
             const navidrome::Lyrics lyrics = navidrome::lyricsForTrackURI(
-                navidrome::libraryClient(), navidrome::buildTrackURI(track), error, true);
-            text.text = navidrome::formatLyricsLRC(
+                navidrome::libraryClient(), navidrome::buildTrackURI(track), error);
+            if (!error.empty()) {
+                NAVIDROME_WARN("Lyrics", "id=" + track.id + " fetch failed (" + error + ")");
+                return;
+            }
+            text = navidrome::formatLyricsLRC(
                 lyrics, track.duration > 0.0 ? static_cast<long long>(track.duration * 1000.0) : -1);
-            resolved = error.empty();
-            NAVIDROME_LOG("Lyrics", "id=" + track.id
-                          + (resolved ? (text.text.empty() ? std::string(" none") : std::string(" server"))
-                                      : " failed (" + error + ")")
-                          + " bytes=" + std::to_string(text.text.size()));
-        }
-        if (resolved && navidrome::cfg_server_url.get().c_str() == serverUrl) storeLyricsText(track.id, text);
-    });
+            NAVIDROME_LOG("Lyrics", "id=" + track.id + " metadata "
+                          + (text.empty() ? std::string("none") : std::to_string(text.size()) + " bytes"));
+        });
+        std::lock_guard<std::mutex> lock(job->mutex);
+        job->text = std::move(text);
+        job->done = true;
+        job->cv.notify_all();
+    }).detach();
+    return job;
 }
 
-std::string lyricsTextForTrack(const navidrome::TrackURI& track, int waitMs, abort_callback* abort) {
-    if (track.id.empty()) return {};
-    const std::string serverUrl = navidrome::cfg_server_url.get().c_str();
-    {
-        std::lock_guard<std::mutex> lock(g_lyricsMutex);
-        if (g_lyricsForUrl != serverUrl) {
-            g_lyricsForUrl = serverUrl;
-            g_lyricsText.clear();
-        }
-    }
-    LyricsText cached;
-    bool haveCached = false;
-    {
-        std::lock_guard<std::mutex> lock(g_lyricsMutex);
-        const auto it = g_lyricsText.find(track.id);
-        if (it != g_lyricsText.end()) {
-            cached = it->second;
-            haveCached = true;
-        }
-    }
-    if (haveCached && lyricsTextUnchanged(cached)) return cached.text;
-    if (haveCached) {
-        std::lock_guard<std::mutex> lock(g_lyricsMutex);
-        const auto it = g_lyricsText.find(track.id);
-        if (it != g_lyricsText.end() && it->second.sidecarPath == cached.sidecarPath
-            && it->second.sidecarTime == cached.sidecarTime)
-            g_lyricsText.erase(it);
-    }
-    std::shared_ptr<LyricsFetch> fetch;
-    bool start = false;
-    {
-        std::lock_guard<std::mutex> lock(g_lyricsMutex);
-        const auto running = g_lyricsFetches.find(track.id);
-        if (running != g_lyricsFetches.end()) {
-            fetch = running->second;
-        } else {
-            fetch = std::make_shared<LyricsFetch>();
-            g_lyricsFetches[track.id] = fetch;
-            start = true;
-        }
-    }
-    if (start) std::thread(runLyricsFetch, track, fetch).detach();
-    if (waitMs > 0) {
-        std::unique_lock<std::mutex> lock(fetch->mutex);
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(waitMs);
-        while (!fetch->done) {
-            if (abort != nullptr && abort->is_aborting()) break;
-            const auto slice = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-            const auto until = (std::min)(deadline, slice);
-            if (fetch->cv.wait_until(lock, until) == std::cv_status::timeout
-                && std::chrono::steady_clock::now() >= deadline)
-                break;
-        }
-    }
-    std::lock_guard<std::mutex> lock(g_lyricsMutex);
-    const auto it = g_lyricsText.find(track.id);
-    return it == g_lyricsText.end() ? std::string() : it->second.text;
+std::string lyricsTextForTrack(const navidrome::TrackURI& track, abort_callback& abort) {
+    const auto job = startLyricsJob(track);
+    std::unique_lock<std::mutex> lock(job->mutex);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kLyricsWaitMs);
+    while (!job->done && !abort.is_aborting() && std::chrono::steady_clock::now() < deadline)
+        job->cv.wait_for(lock, std::chrono::milliseconds(50));
+    if (!job->done)
+        NAVIDROME_LOG("Lyrics", "id=" + track.id + " not ready within "
+                      + std::to_string(kLyricsWaitMs) + " ms");
+    return job->text;
 }
 
 }
 
 void navidrome::applyLyricsMeta(const TrackURI& track, file_info& info, bool enabled, abort_callback& abort) {
-    const std::string text = enabled ? lyricsTextForTrack(track, kLyricsWaitMs, &abort) : std::string();
-    if (text.empty()) {
+    if (!enabled) {
         info.meta_remove_field("SYNCEDLYRICS");
         info.meta_remove_field("LYRICS");
         return;
     }
-    const bool synced = lyricsTextHasTimestamps(text);
+    if (track.id.empty()) return;
+    const std::string text = lyricsTextForTrack(track, abort);
+    if (text.empty()) return;
+    if (text.size() > kLyricsMetaLimit) {
+        NAVIDROME_LOG("Lyrics", "id=" + track.id + " too long for metadata ("
+                      + std::to_string(text.size()) + " bytes)");
+        return;
+    }
+    const bool synced = navidrome::lyricsTextHasTimestamps(text);
     info.meta_set(synced ? "SYNCEDLYRICS" : "LYRICS", text.c_str());
     info.meta_remove_field(synced ? "LYRICS" : "SYNCEDLYRICS");
 }

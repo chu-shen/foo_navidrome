@@ -514,8 +514,7 @@ struct IBrowserClient {
     virtual std::vector<Song>         getTopSongs(const std::string& artistName, int count,
                                                   std::string& outError) = 0;
     virtual Lyrics                     getLyrics(const std::string& songId, const std::string& artist,
-                                                 const std::string& title, std::string& outError,
-                                                 bool wordTimings = false) = 0;
+                                                 const std::string& title, std::string& outError) = 0;
     virtual SearchResults              search(const std::string& query, std::string& outError) = 0;
 
     virtual std::vector<std::string>  groupingLibraryIds() = 0;
@@ -560,8 +559,7 @@ PlayQueueSavePlan planPlayQueueSave(const std::vector<std::string>& paths,
 
 std::string playQueueSaveSummary(const PlayQueueSavePlan& plan);
 
-Lyrics lyricsForTrackURI(IBrowserClient& client, const std::string& uri, std::string& outError,
-                         bool wordTimings = false);
+Lyrics lyricsForTrackURI(IBrowserClient& client, const std::string& uri, std::string& outError);
 LyricsCache& lyricsCache();
 
 std::vector<BrowserNodePtr> fetchChildren(IBrowserClient& client,
