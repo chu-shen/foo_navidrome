@@ -483,7 +483,7 @@ inline bool translatedTextFor(const std::vector<LyricLine>& translation, long lo
     return false;
 }
 
-inline std::string formatLyricsLRC(const Lyrics& l) {
+inline std::string formatLyricsLRC(const Lyrics& l, long long trackEndMs = -1) {
     struct Piece { long long start; std::string text; };
     std::vector<Piece> base;
     if (!l.lrcText.empty()) {
@@ -505,33 +505,24 @@ inline std::string formatLyricsLRC(const Lyrics& l) {
     }
     std::string out;
     for (std::size_t i = 0; i < base.size(); ++i) {
+        if (base[i].start >= 0) out += lrcTimestamp(base[i].start);
+        out += base[i].text;
         std::string translated;
-        const bool hasTranslation = !l.translation.empty() && base[i].start >= 0
-            && translatedTextFor(l.translation, base[i].start, translated);
-        long long at = base[i].start;
-        bool above = false;
-        if (hasTranslation) {
+        if (!l.translation.empty() && base[i].start >= 0
+            && translatedTextFor(l.translation, base[i].start, translated)) {
+            long long at = base[i].start;
             if (i + 1 < base.size() && base[i + 1].start >= base[i].start) {
                 at = base[i + 1].start;
             } else if (l.endMs > base[i].start) {
                 at = l.endMs;
-            } else {
-                above = true;
+            } else if (trackEndMs > base[i].start) {
+                at = trackEndMs;
             }
-        }
-        if (above) {
+            out += '\n';
             out += lrcTimestamp(at);
             out += translated;
-            out += '\n';
         }
-        if (base[i].start >= 0) out += lrcTimestamp(base[i].start);
-        out += base[i].text;
         out += '\n';
-        if (hasTranslation && !above) {
-            out += lrcTimestamp(at);
-            out += translated;
-            out += '\n';
-        }
     }
     while (!out.empty() && out.back() == '\n') out.pop_back();
     return out;

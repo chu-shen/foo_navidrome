@@ -705,7 +705,8 @@ void runLyricsFetch(const navidrome::TrackURI& track, const std::shared_ptr<Lyri
             std::string error;
             const navidrome::Lyrics lyrics = navidrome::lyricsForTrackURI(
                 navidrome::libraryClient(), navidrome::buildTrackURI(track), error, true);
-            text.text = navidrome::formatLyricsLRC(lyrics);
+            text.text = navidrome::formatLyricsLRC(
+                lyrics, track.duration > 0.0 ? static_cast<long long>(track.duration * 1000.0) : -1);
             resolved = error.empty();
             NAVIDROME_LOG("Lyrics", "id=" + track.id
                           + (resolved ? (text.text.empty() ? std::string(" none") : std::string(" server"))
