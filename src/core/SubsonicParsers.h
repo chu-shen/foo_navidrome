@@ -458,7 +458,10 @@ inline std::vector<Lyrics> parseLyricsList(const json::Value& inner) {
         else others.push_back(std::move(l));
     }
     if (all.empty()) all = std::move(others);
-    if (all.empty()) all = std::move(translations);
+    if (all.empty()) {
+        all = std::move(translations);
+        translations.clear();
+    }
     std::stable_sort(all.begin(), all.end(),
                      [](const Lyrics& a, const Lyrics& b) { return a.synced && !b.synced; });
     if (!all.empty() && !translations.empty()) all.front().translation = std::move(translations.front().lines);
