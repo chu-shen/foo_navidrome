@@ -11,6 +11,7 @@
 #include "SubsonicTypes.h"
 #include "NavidromeSettings.h"
 #include "LocalPaths.h"
+#include "ArchivePath.h"
 #include "CueRange.h"
 #include "NavidromeOfflineCache.h"
 #include "NavidromeSmartFade.h"
@@ -141,21 +142,6 @@ std::string localFileName(const std::string& path) {
     return separator == std::string::npos ? path : path.substr(separator + 1);
 }
 
-std::string lowerAscii(std::string text) {
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return text;
-}
-
-std::string unpackPathFor(const std::string& archivePath, const std::string& member) {
-    if (member.empty()) return archivePath;
-    const std::size_t dot = archivePath.find_last_of('.');
-    if (dot == std::string::npos) return archivePath;
-    const std::string type = lowerAscii(archivePath.substr(dot + 1));
-    if (type != "zip" && type != "rar" && type != "7z") return archivePath;
-    return "unpack://" + type + "|" + std::to_string(archivePath.size()) + "|" + archivePath + "|" + member;
-}
-
 std::once_flag g_localNoMappings;
 std::once_flag g_localNoPath;
 std::once_flag g_localCueCachedNote;
@@ -271,7 +257,7 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
                            + serverPathRoot(serverPath) + " (e.g. " + serverPath + "); streaming them");
         return false;
     }
-    const std::string openPath = unpackPathFor(localPath, serverTrack.archiveMember);
+    const std::string openPath = navidrome::unpackPathFor(localPath, serverTrack.archiveMember, usesWindowsPaths());
     try {
         service_ptr_t<input_decoder> decoder;
         input_entry::g_open_for_decoding(decoder, nullptr, openPath.c_str(), abort, true);
