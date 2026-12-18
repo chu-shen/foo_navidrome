@@ -1,5 +1,7 @@
 # foo_navidrome
 
+> **Fork note:** This branch adds CUE-sheet and archive playback to upstream foo_navidrome: it reads the server's OpenSubsonic `cueSheet` fields (`cueStartSample`/`cueEndSample`) to play only a subtrack's sample range from the mapped album image, and opens a track stored in a ZIP/RAR archive from the mapped archive through foobar2000's `unpack://` with host-appropriate member separators. It depends on the custom Navidrome branch [chu-shen/navidrome](https://github.com/chu-shen/navidrome) (`cue-merge`, with `ND_SCANNER_CUESHEETSUPPORT` and `ND_SCANNER_ARCHIVESUPPORT` enabled to expose these fields); this fork's CI only builds artifacts and does not publish releases.
+
 A [foobar2000](https://www.foobar2000.org/) component that lets you browse and stream music from a [Navidrome](https://www.navidrome.org/) server (or any [Subsonic](http://www.subsonic.org/)-compatible server) directly inside foobar2000.
 
 ## Installation (end users)
