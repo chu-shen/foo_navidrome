@@ -1,3 +1,30 @@
+## [1.50.1](https://github.com/santiagorod92/foo_navidrome/compare/v1.50.0...v1.50.1) (2026-12-16)
+
+### Changed
+- **The server's song list loads much faster.** foo_navidrome keeps the last list it read
+  (`foo_navidrome-songs.snapshot` in the profile) and uses it at once while the server hasn't scanned
+  since, refreshing play counts and ratings in the background. When the list has to be read again, its
+  pages are asked for four at a time instead of one after the other. JS Panel's `fb.GetLibraryItems()`
+  and Web UI templates (Gatefold) get the server's songs in a fraction of the time.
+
+## [1.50.0](https://github.com/santiagorod92/foo_navidrome/compare/v1.49.1...v1.50.0) (2026-12-16)
+
+### Added
+- **Your server as a Media Library folder.** foobar2000 2.26.4 (Windows and macOS) lets the Media
+  Library's network location dialog (*Preferences › Media Library*: **+ Network** on Windows,
+  *Music Folders › ⋯ › Add Network Location…* on macOS) take a component's own URL, and foo_navidrome
+  now answers for `navidrome://`: add `navidrome://` followed by any name (e.g.
+  `navidrome://navidrome.example.local`) and the server's songs become part of foobar2000's own
+  Media Library, so Album List, the library search and autoplaylists see them. The name is only a
+  label: the songs come from the server set in *Preferences › Tools › Navidrome*, and the dialog's
+  user name and password aren't used. The folder is laid out as *Album artist / Album /
+  `01. Title.flac`*, and nothing is downloaded while foobar2000 scans it. foobar2000 doesn't watch
+  network folders, so rescan the library after the server's music changes. Keep a single
+  `navidrome://` folder. With Panels UI and JS Panel installed, once the folder is there they take
+  the server's songs from the Media Library and stop adding them on their own, so every song shows
+  up once. See
+  [Navidrome in the Media Library](https://github.com/santiagorod92/foo_navidrome#navidrome-in-the-media-library).
+
 ## [1.49.1](https://github.com/santiagorod92/foo_navidrome/compare/v1.49.0...v1.49.1) (2026-12-05)
 
 ### Fixed

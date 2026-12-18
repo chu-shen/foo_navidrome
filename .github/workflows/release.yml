@@ -8,6 +8,8 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - 'LICENSE'
       - '.gitignore'
+      - 'renovate.json'
+      - 'renovate/**'
       - 'dev/**'
       - 'tools/**'
       - 'scripts/mac-vm/**'
@@ -60,16 +62,17 @@ jobs:
 
     steps:
       - name: Checkout foo_navidrome
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           path: foobar2000/foo_navidrome
 
       - name: Checkout foobar2000 SDK bundle
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: reupen/foobar2000-sdk-unmodified
+          ref: SDK-2026-12-03-v2
           path: _sdk-staging
 
       - name: Move SDK subdirs into the expected sibling layout
@@ -108,7 +111,7 @@ jobs:
         run: ./scripts/mac-ci-build.sh "${{ needs.version.outputs.next_version }}"
 
       - name: Upload macOS component
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: mac-component
           path: foobar2000/foo_navidrome/foo_navidrome_${{ needs.version.outputs.next_version }}.fb2k-component
@@ -117,7 +120,7 @@ jobs:
 
       - name: Upload xcodebuild log on failure
         if: failure()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: xcodebuild-log
           path: ${{ runner.temp }}/xcodebuild.log

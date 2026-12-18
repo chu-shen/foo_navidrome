@@ -70,7 +70,8 @@ inside foobar2000, no Python or command line.
 - **Lyrics on Windows** in a native **Navidrome Lyrics** panel (Default UI and Columns UI), or through [ESLyric](https://github.com/ESLyric/release) — see [Lyrics (Windows)](#lyrics-windows)
 - **Lyrics on macOS** in a native **Navidrome Lyrics** layout panel — see [Lyrics (macOS)](#lyrics-macos)
 - **Lyrics in any player that reads tags** — a track can carry `%syncedlyrics%`/`%lyrics%`, so any player that renders lyrics from a track's metadata shows them too — see [Lyrics in any player that reads tags](#lyrics-in-any-player-that-reads-tags)
-- **Works with [JS Panel](https://github.com/santiagorod92/foo_js_panel)**: scripts see your server's tracks next to the Media Library (`fb.GetLibraryItems()`), get an artist's biography and image (`navidrome.GetArtistInfoAsync`) and search the server (`navidrome.SearchAsync`), which JS Panel's Eole conversion uses for its library views and artist photos
+- **Your server as a Media Library folder**: since foobar2000 2.26.4 (Windows and macOS), the Media Library's network location dialog takes a `navidrome://` URL, so the server's songs join the native Media Library (Album List, search, autoplaylists) as *Album artist › Album › Track* — see [Navidrome in the Media Library](#navidrome-in-the-media-library)
+- **Works with [JS Panel](https://github.com/santiagorod92/foo_js_panel)**: scripts see your server's tracks next to the Media Library (`fb.GetLibraryItems()`), get an artist's biography and image (`navidrome.GetArtistInfoAsync`) and search the server (`navidrome.SearchAsync`), which JS Panel's Eole conversion uses for its library views and artist photos. The server's song list is kept between starts (`foo_navidrome-songs.snapshot` in the profile) and used at once until the server scans again, with play counts and ratings refreshed in the background
 - **Instant Mix** from any playlist track (right-click › Navidrome › Instant Mix) or any song, album or artist in the browser — plays similar songs in a dedicated *Instant Mix* playlist — plus **AudioMuse-AI** Text Search, Instant Playlist, Song Alchemy and Smart Fade — see [Instant Mix and AudioMuse-AI](#instant-mix-and-audiomuse-ai)
 
 ## Lyrics (Windows)
@@ -119,6 +120,20 @@ The text comes from Navidrome's `getLyricsBySongId.view`, the same source the pa
 
 A `navidrome://` track has no file of its own, so its info is built when it is opened for playback. **Preferences › Tools › Navidrome › Add Navidrome lyrics to the track's metadata** is off by default: turn it on and a track's lyrics are attached to its metadata when it starts playing. The lyrics of the next track are fetched while the current one plays; a track started by hand whose lyrics aren't known yet waits up to a second for them. If the server doesn't answer, foo_navidrome stops waiting for a minute so playback isn't slowed down. The lyrics stay in the track's info until it's played again with the switch off. Nothing is written to your audio files.
 
+## Navidrome in the Media Library
+
+foobar2000 2.26.4, on Windows and macOS, lets the Media Library's network location dialog take the URL of a component's own network filesystem ([asked for on Hydrogenaudio](https://hydrogenaudio.org/index.php/topic,130284.0.html)), and foo_navidrome provides one for `navidrome://`. The server's songs then become part of foobar2000's own Media Library, like a local music folder: Album List, the library search, autoplaylists and anything else that reads the library sees them.
+
+1. **Preferences › Media Library**: on Windows the **+ Network** button beside *Music folders*; on macOS *Music Folders*, the **⋯** button › **Add Network Location…**
+2. Address: `navidrome://` followed by any name, e.g. `navidrome://navidrome.example.local`. The name is only a label: the songs always come from the server set in *Preferences › Tools › Navidrome*, and the user name and password fields of that dialog aren't used.
+3. **Add**. foobar2000 scans the folder: one request per 500 songs, then each song's tags are read from foo_navidrome's own data, without downloading anything.
+
+The folder is laid out as *Album artist / Album / `01. Title.flac`* (a second disc's tracks as `2-01. …`), so Album List's *by folder structure* view reads like a local collection. Playing, rating, lyrics and scrobbling work as for any Navidrome track. foo_navidrome keeps the list behind those names in `foo_navidrome-library.tsv` in the foobar2000 profile, so the library survives a restart without asking the server.
+
+- **Refresh by hand.** foobar2000 doesn't watch a network folder: after adding or removing music on the server, use *Library › Rescan folders* on Windows, or select the folder in *Music Folders* and use **⋯ › Rescan** on macOS (and Navidrome's own **Rescan** first, if the server hasn't scanned yet). The first scan of a large library takes a minute or two before Album List shows it.
+- **One Navidrome folder.** Adding a second `navidrome://` folder with another name would list the same server again, so each scan keeps only the folder scanned last; remove the old one from the list.
+- **One source of truth.** Once the Media Library has the Navidrome folder, [Panels UI](https://github.com/santiagorod92/foo_ui_panels) and [JS Panel](https://github.com/santiagorod92/foo_js_panel) take the server's songs from it and stop adding the server's list on their own, so every song shows up once. The Navidrome Browser, Instant Mix, the biography and the lyrics panels keep talking to the server.
+
 ## Instant Mix and AudioMuse-AI
 
 [AudioMuse-AI](https://github.com/NeptuneHub/AudioMuse-AI) analyses your Navidrome library's audio and answers "songs like this" questions. foo_navidrome uses it two ways.
@@ -166,7 +181,7 @@ Then point foobar2000 at `http://127.0.0.1:8000` with the `AUDIOMUSE_API_TOKEN` 
 | Platform | Status |
 |----------|--------|
 | macOS         | ✅ Supported — shipped (Xcode, foobar2000 v2 for Mac) |
-| Windows x64   | ✅ Supported — runtime-verified on native foobar2000 for Windows (Visual Studio 2022, or cross-compiled on Linux) |
+| Windows x64   | ✅ Supported — runtime-verified on native foobar2000 for Windows (Visual Studio 2026, or cross-compiled on Linux) |
 | Windows x86   | ✅ Supported — same build, 32-bit binary shipped in the component |
 | Windows ARM64 | ✅ Supported — native ARM64EC binary, runtime-verified |
 | Linux         | ⚙️ Runs under Wine — loads the Windows x64 build |
@@ -550,7 +565,7 @@ server.
 ### Prerequisites
 
 - [foobar2000 v2 for Windows](https://www.foobar2000.org/)
-- Visual Studio 2022 (*Desktop development with C++* workload, MSVC v143 toolset + ATL; the project builds as C++20)
+- Visual Studio 2026 (*Desktop development with C++* workload, MSVC v145 toolset + ATL, plus the ARM64EC tools for that build; the project builds as C++20 with the static CRT)
 - foobar2000 SDK `SDK-2026-09-16` or newer — same directory layout as above
 
 ### Build steps
@@ -874,8 +889,8 @@ project is developed and tested with today:
 | **foobar2000** | v2.26 for Windows (x64, under Wine 11 Staging) and v2 for Mac (latest) | v2.0+ (auto-skipping tracks deleted on the server needs 2.26) |
 | **foobar2000 SDK** | `SDK-2026-12-03-v2` from [reupen/foobar2000-sdk-unmodified](https://github.com/reupen/foobar2000-sdk-unmodified) (CI clones the latest tag) | `SDK-2026-09-16` or newer: it adds `skipTrack.h` and requires C++20 |
 | **C++ standard** | C++20 for the component, C++17 for the SDK-free unit tests | |
-| **Windows compiler** | clang-cl / lld-link (LLVM 22) cross-compiling on Linux | Visual Studio 2022 (MSVC toolset **v143**, *Desktop development with C++* + ATL); this is what CI uses (`windows-2022` runner) |
-| **Windows SDK / CRT / ATL** | Windows SDK 10.0.26100 + MSVC CRT/ATL, fetched by [xwin](https://github.com/Jake-Shadle/xwin) 0.9.0 | whatever VS 2022 installs |
+| **Windows compiler** | clang-cl / lld-link (LLVM 22) cross-compiling on Linux | Visual Studio 2026 (MSVC toolset **v145**, *Desktop development with C++* + ATL, static CRT); this is what CI uses (`windows-2025` runner) |
+| **Windows SDK / CRT / ATL** | Windows SDK 10.0.26100 + MSVC CRT/ATL, fetched by [xwin](https://github.com/Jake-Shadle/xwin) 0.9.0 | whatever VS 2026 installs |
 | **WTL** | [WTL 10](https://sourceforge.net/projects/wtl/) (10.01 vendored in `third_party/wtl/` for CI; the Linux setup script fetches 10.0.10320) | WTL 10 |
 | **Columns UI SDK** | [reupen/columns_ui-sdk](https://github.com/reupen/columns_ui-sdk) 8.1.0, vendored in `third_party/columns_ui-sdk/` (`VERSION` = commit); only `ui_extension.cpp` is compiled in | nothing to install; tested against Columns UI 3.7.0 |
 | **macOS toolchain** | Xcode 15.4 (macOS 14.5 SDK) | Xcode 15+; deployment target **macOS 12.0** |
@@ -887,7 +902,7 @@ Pick whichever path matches the machine you have:
 | You have | Build with | Run foobar2000 on |
 |---|---|---|
 | Linux | `./scripts/win-setup-toolchain.sh` once, then `make win-build-launch` ([details](#building-on-linux-wine)) | Wine |
-| Windows | Visual Studio 2022 → `src/platform/win/foo_navidrome.vcxproj` ([details](#building-on-windows)) | native |
+| Windows | Visual Studio 2026 → `src/platform/win/foo_navidrome.vcxproj` ([details](#building-on-windows)) | native |
 | macOS | Xcode → `foo_navidrome.xcworkspace`, or `./scripts/mac-dev-build.sh` ([details](#building-on-macos)) | native |
 
 The unit tests (`tests/`) don't need the SDK or foobar2000 at all: `make test` (Linux,
@@ -998,7 +1013,7 @@ checked against it too.
 ### Getting set up
 
 1. Fork and clone the repo, then lay out the sibling SDK directories described under [Prerequisites](#prerequisites) — the project will not build without `pfc/` and `foobar2000/{SDK,helpers,helpers-mac,shared,foobar2000_component_client}` next to it. The CI workflow clones [reupen/foobar2000-sdk-unmodified](https://github.com/reupen/foobar2000-sdk-unmodified) into exactly that layout if you want a reference.
-2. Pick your platform's build path: [macOS](#building-on-macos) (Xcode), [Windows](#building-on-windows) (Visual Studio 2022), or [Linux → Windows cross-compile](#building-on-linux-wine) (clang-cl + Wine, the current primary dev environment).
+2. Pick your platform's build path: [macOS](#building-on-macos) (Xcode), [Windows](#building-on-windows) (Visual Studio 2026), or [Linux → Windows cross-compile](#building-on-linux-wine) (clang-cl + Wine, the current primary dev environment).
 3. Read [`CLAUDE.md`](CLAUDE.md) before touching code — it documents the architecture, the per-platform file map, the design decisions, and a long list of hard-won gotchas (URI parsing traps, dual-mount `NSViewController` rules, CI log handling, etc.). It will save you hours.
 
 ### How the code is laid out
