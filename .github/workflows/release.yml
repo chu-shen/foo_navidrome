@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - '**.md'
       - '.github/ISSUE_TEMPLATE/**'
+      - '.github/FUNDING.yml'
       - 'LICENSE'
       - '.gitignore'
       - 'renovate.json'
@@ -32,6 +33,7 @@ on:
       - 'scripts/win11-arm.sh'
       - 'scripts/terminal-mac.sh'
       - 'scripts/mac-runner.sh'
+      - 'scripts/test-proxy.sh'
   workflow_dispatch:
 
 permissions:
