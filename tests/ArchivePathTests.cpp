@@ -1,5 +1,6 @@
 #include "TestHarness.h"
 #include "../src/core/ArchivePath.h"
+#include "../src/core/SubsonicTypes.h"
 
 #include <string>
 

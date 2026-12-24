@@ -3,13 +3,9 @@
 #include <cstddef>
 #include <string>
 
-namespace navidrome {
+#include "SubsonicParsers.h"
 
-inline std::string lowerAscii(std::string text) {
-    for (char& c : text)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return text;
-}
+namespace navidrome {
 
 inline std::string archiveMemberPath(std::string member, bool windows) {
     if (windows)
