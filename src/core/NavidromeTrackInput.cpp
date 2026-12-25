@@ -119,11 +119,11 @@ ServerTrackInfo serverTrackFor(const std::string& id) {
     }
     ServerTrackInfo info;
     info.path = song.path;
-    if (!navidrome::isAbsoluteServerPath(song.path)) return info;
     info.archiveMember = song.archiveMember;
     info.cueTrack = song.cueTrack;
     info.cueStartSample = song.cueStartSample;
     info.cueEndSample = song.cueEndSample;
+    if (!navidrome::isAbsoluteServerPath(song.path)) return info;
     std::lock_guard<std::mutex> lock(g_serverPathMutex);
     g_serverPaths[id] = info;
     return info;
@@ -145,6 +145,7 @@ std::string localFileName(const std::string& path) {
 std::once_flag g_localNoMappings;
 std::once_flag g_localNoPath;
 std::once_flag g_localCueCachedNote;
+std::once_flag g_localRelativeUnmapped;
 std::mutex g_unmappedRootsMutex;
 std::unordered_set<std::string> g_unmappedRoots;
 
@@ -239,10 +240,9 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
     }
     const ServerTrackInfo serverTrack = serverTrackFor(m_track.id);
     const std::string& serverPath = serverTrack.path;
-    if (!isAbsoluteServerPath(serverPath)) {
-        std::call_once(g_localNoPath, [&serverPath] {
-            NAVIDROME_WARN("Input", "local playback: the server sent no real path (\"" + serverPath
-                           + "\"); turn on Report Real Path for this player in Navidrome. Streaming");
+    if (serverPath.empty()) {
+        std::call_once(g_localNoPath, [] {
+            NAVIDROME_WARN("Input", "local playback: the server sent no path for this track. Streaming");
         });
         return false;
     }
@@ -252,7 +252,14 @@ bool navidrome::TrackDecoder::openLocal(abort_callback& abort) {
     }
     const std::string localPath = mapMediaPath(serverPath, mappings, usesWindowsPaths());
     if (localPath.empty()) {
-        if (firstUnmappedRoot(serverPathRoot(serverPath)))
+        if (!isAbsoluteServerPath(serverPath)) {
+            std::call_once(g_localRelativeUnmapped, [&serverPath] {
+                NAVIDROME_WARN("Input", "local playback: the server sent a relative path (\"" + serverPath
+                               + "\") and no mapping covers it; add a line starting with '=' for the folder "
+                                 "it is relative to, or on Navidrome turn on Report Real Path for this player. "
+                                 "Streaming");
+            });
+        } else if (firstUnmappedRoot(serverPathRoot(serverPath)))
             NAVIDROME_WARN("Input", "local playback: no mapping for server paths under "
                            + serverPathRoot(serverPath) + " (e.g. " + serverPath + "); streaming them");
         return false;
