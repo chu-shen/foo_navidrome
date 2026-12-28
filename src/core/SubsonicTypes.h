@@ -24,6 +24,7 @@
 namespace navidrome {
 
 constexpr std::size_t kPlaylistChunkSize = 50;
+inline constexpr const char* kTrackContentType = "audio/x-navidrome";
 
 inline std::string streamTranscodeParams(const std::string& format, int maxBitRate) {
     std::string out;
