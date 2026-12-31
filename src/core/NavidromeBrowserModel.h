@@ -60,6 +60,7 @@ struct BrowserNode {
     double       clipStart  = 0.0;
     double       clipEnd    = 0.0;
     bool         smartFade  = false;
+    bool         offline    = false;
     std::string  infoText;
     TrackTags    tags;
     PlayStats    plays;
@@ -239,6 +240,87 @@ inline BrowserNodePtr errorNode(const std::string& msg) {
     n->displayName    = msg;
     n->childrenLoaded = true;
     return n;
+}
+
+inline std::string browserNodeKey(int type, int category, const std::string& id) {
+    return std::to_string(type) + "." + (type == BrowserNode::Category ? std::to_string(category) : std::string()) +
+           "." + id;
+}
+
+inline std::string browserNodeKey(const BrowserNode& n) {
+    return browserNodeKey(n.type, n.category, n.id);
+}
+
+inline bool browserNodeRestorable(int type) {
+    return type != BrowserNode::Loading && type != BrowserNode::Error;
+}
+
+inline std::string joinBrowserPath(const std::vector<std::string>& keys) {
+    std::string out;
+    for (const auto& k : keys) {
+        if (!out.empty()) out += '/';
+        out += percentEncode(k);
+    }
+    return out;
+}
+
+inline std::vector<std::string> splitBrowserPath(const std::string& path) {
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    while (start < path.size()) {
+        std::size_t end = path.find('/', start);
+        if (end == std::string::npos) end = path.size();
+        if (end > start) out.push_back(percentDecode(path.substr(start, end - start)));
+        start = end + 1;
+    }
+    return out;
+}
+
+class BrowserPathRestore {
+public:
+    void start(const std::string& savedPath) {
+        m_keys = splitBrowserPath(savedPath);
+        m_depth = 0;
+    }
+    void cancel() { m_keys.clear(); m_depth = 0; }
+    bool active() const { return m_depth < m_keys.size(); }
+    const std::string& nextKey() const { return m_keys[m_depth]; }
+    bool advance() {
+        ++m_depth;
+        return !active();
+    }
+
+private:
+    std::vector<std::string> m_keys;
+    std::size_t m_depth = 0;
+};
+
+constexpr const char* kTrackDragPasteboardType = "com.santiagorod92.foo-js-panel.tracks";
+
+inline std::string trackDragLines(const std::vector<BrowserNodePtr>& songs) {
+    std::string out;
+    for (const auto& n : songs) {
+        if (!n || n->type != BrowserNode::Song) continue;
+        const std::string uri = buildTrackURI(trackURIFromNode(*n));
+        if (uri.empty()) continue;
+        if (!out.empty()) out += '\n';
+        out += "0\t" + uri;
+    }
+    return out;
+}
+
+inline BrowserNodePtr childLoadErrorNode(const std::string& error) {
+    return errorNode(trf("Error: {0}. Double-click or press Enter to retry.", { error }));
+}
+
+inline bool childrenFailed(const BrowserNode& n) {
+    return n.childrenLoaded && n.children.size() == 1 && n.children.front()->type == BrowserNode::Error;
+}
+
+inline void resetChildrenForRetry(BrowserNode& n) {
+    n.children.clear();
+    n.childrenLoaded = false;
+    n.isLoading = false;
 }
 
 inline std::vector<int> decadeStarts(int oldestYear, int newestYear) {
@@ -434,6 +516,8 @@ inline NodeDisplay nodeDisplay(const BrowserNode& n) {
     d.name = n.displayName;
     if (n.type == BrowserNode::Song && n.track > 0)
         d.name = std::to_string(n.track) + ". " + d.name;
+    if (n.offline && n.type == BrowserNode::Song)
+        d.name = "⤓ " + d.name;
     if (n.starred && n.type != BrowserNode::Category)
         d.name = "★ " + d.name;
 
@@ -505,6 +589,11 @@ struct IBrowserClient {
     virtual std::vector<NowPlayingEntry> getNowPlaying(std::string& outError) = 0;
     virtual std::vector<Song>         getSimilarSongs(const std::string& itemId, int count,
                                                       std::string& outError) = 0;
+    virtual bool                      sonicSimilaritySupported() { return false; }
+    virtual std::vector<Song>         getSonicSimilarTracks(const std::string& songId, int count,
+                                                            std::string& outError) {
+        (void)songId; (void)count; (void)outError; return {};
+    }
     virtual std::vector<Song>         getRandomSongs(int count, std::string& outError) = 0;
     virtual std::vector<Song>         getAllSongs(std::string& outError) = 0;
     virtual ArtistInfo                 getArtistInfo(const std::string& artistId,
@@ -606,6 +695,16 @@ StarRatingResult applyRatingToNodes(IBrowserClient& client,
                                     const std::vector<BrowserNodePtr>& targets,
                                     int stars);
 
+inline bool sonicPathEndpoints(const std::vector<std::string>& ids,
+                               std::string& start, std::string& end) {
+    start.clear();
+    end.clear();
+    if (ids.size() < 2) return false;
+    start = ids.front();
+    end   = ids.back();
+    return !start.empty() && !end.empty() && start != end;
+}
+
 inline bool isSimilarEligible(const BrowserNode& n) {
     return !n.id.empty() &&
            (n.type == BrowserNode::Artist || n.type == BrowserNode::Album ||
@@ -622,7 +721,7 @@ inline std::vector<BrowserNodePtr> withoutSongId(std::vector<BrowserNodePtr> nod
 
 std::vector<BrowserNodePtr> fetchSimilarSongs(IBrowserClient& client,
                                               const std::string& itemId, int count,
-                                              std::string& outError);
+                                              std::string& outError, bool seedIsSong = false);
 
 std::vector<BrowserNodePtr> fetchRandomMix(IBrowserClient& client, int count,
                                            std::string& outError);

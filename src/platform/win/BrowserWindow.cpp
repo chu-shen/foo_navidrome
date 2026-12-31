@@ -4,8 +4,10 @@
 #include "SubsonicClientWin.h"
 #include "../../core/CoreBrowserClient.h"
 #include "../../core/NavidromeBrowserEnqueue.h"
+#include "../../core/NavidromeSdkGlue.h"
 #include "../../core/NavidromeAudioMuse.h"
 #include "../../core/NavidromeLastFm.h"
+#include "../../core/NavidromeOfflineCache.h"
 #include "WinUi.h"
 #include "BrowserPrompts.h"
 #include <uxtheme.h>
@@ -15,6 +17,7 @@
 #include <SDK/playable_location.h>
 #include <SDK/playback_control.h>
 #include <SDK/cfg_var.h>
+#include <SDK/ole_interaction.h>
 #include <commctrl.h>
 #include <shlobj.h>
 #include <algorithm>
@@ -321,7 +324,9 @@ using navidrome::syncBrowserNodesToPlaylists;
 std::vector<std::shared_ptr<NavidromeNode>>
 BrowserWindow::fetchChildren(const std::shared_ptr<NavidromeNode>& node,
                              std::string& outError) {
-    return navidrome::fetchChildren(browserClient(), *node, outError);
+    auto nodes = navidrome::fetchChildren(browserClient(), *node, outError);
+    navidrome::markOfflineAvailability(nodes);
+    return nodes;
 }
 
 LRESULT BrowserWindow::OnNavidromeLoaded(UINT, WPARAM wParam, LPARAM, BOOL&) {
@@ -409,6 +414,56 @@ void BrowserWindow::populateRoot(LoadedPayload* payload) {
     }
     if (!m_reloadNotice.empty()) { setStatus(m_reloadNotice); m_reloadNotice.clear(); }
     else setStatus(navidrome::rootLoadSummary(m_rootNodes));
+    startPathRestore();
+}
+
+void BrowserWindow::startPathRestore() {
+    m_restore.start(navidrome::cfg_browser_last_path.get().c_str());
+    m_restoreWaiting = nullptr;
+    if (m_restore.active()) continuePathRestore(TVI_ROOT);
+}
+
+void BrowserWindow::continuePathRestore(HTREEITEM hParent) {
+    m_restoreWaiting = nullptr;
+    if (!m_restore.active() || m_isSearching) return;
+    HTREEITEM found = nullptr;
+    std::shared_ptr<NavidromeNode> node;
+    for (HTREEITEM h = hParent == TVI_ROOT ? m_tree.GetRootItem() : m_tree.GetChildItem(hParent); h;
+         h = m_tree.GetNextSiblingItem(h)) {
+        auto n = nodeForItem(h);
+        if (n && navidrome::browserNodeKey(*n) == m_restore.nextKey()) { found = h; node = n; break; }
+    }
+    if (!found) {
+        NAVIDROME_LOG("UI", "restore: saved row not found, stopping");
+        m_restore.cancel();
+        return;
+    }
+    if (m_restore.advance()) {
+        m_restoringSelection = true;
+        m_tree.SelectItem(found);
+        m_tree.EnsureVisible(found);
+        m_restoringSelection = false;
+        NAVIDROME_LOG("UI", "restore: selected " + node->displayName);
+        return;
+    }
+    if (node->childrenLoaded) {
+        m_tree.Expand(found, TVE_EXPAND);
+        continuePathRestore(found);
+        return;
+    }
+    m_restoreWaiting = node.get();
+    m_tree.Expand(found, TVE_EXPAND);
+}
+
+void BrowserWindow::savePath(HTREEITEM hItem) {
+    if (m_isSearching || m_restoringSelection) return;
+    std::vector<std::string> keys;
+    for (HTREEITEM h = hItem; h; h = m_tree.GetParentItem(h)) {
+        auto n = nodeForItem(h);
+        if (!n || !navidrome::browserNodeRestorable(n->type)) return;
+        keys.insert(keys.begin(), navidrome::browserNodeKey(*n));
+    }
+    navidrome::cfg_browser_last_path.set(navidrome::joinBrowserPath(keys).c_str());
 }
 
 void BrowserWindow::populateSearchResults(LoadedPayload* payload) {
@@ -445,6 +500,7 @@ void BrowserWindow::restoreBrowseTree() {
         }
     }
     setStatus(navidrome::rootLoadSummary(m_rootNodes));
+    startPathRestore();
 }
 
 void BrowserWindow::populateChildren(LoadedPayload* payload) {
@@ -467,10 +523,8 @@ void BrowserWindow::populateChildren(LoadedPayload* payload) {
     parent->children       = payload->nodes;
 
     if (!payload->error.empty()) {
-        auto errNode = std::make_shared<NavidromeNode>();
-        errNode->type        = NavidromeNode::Error;
-        errNode->displayName = trf("Error: {0}", { payload->error });
-        parent->children     = { errNode };
+        NAVIDROME_WARN("UI", "expand " + parent->displayName + " failed: " + payload->error);
+        parent->children = { navidrome::childLoadErrorNode(payload->error) };
     }
 
     {
@@ -486,6 +540,7 @@ void BrowserWindow::populateChildren(LoadedPayload* payload) {
         it.cChildren = 0;
         m_tree.SetItem(&it);
     }
+    if (m_restoreWaiting == parent.get()) continuePathRestore(NodeItem(parent));
 }
 
 BrowserWindow::TreeRebuild::TreeRebuild(BrowserWindow& w) : w(w) {
@@ -546,7 +601,42 @@ LRESULT BrowserWindow::OnTreeExpanding(LPNMHDR pnmh) {
     if (pnm->action != TVE_EXPAND) return 0;
 
     auto node = nodeForItem(pnm->itemNew.hItem);
-    if (!node || node->childrenLoaded || node->isLoading) return 0;
+    if (node && navidrome::childrenFailed(*node)) {
+        deleteChildItems(pnm->itemNew.hItem);
+        navidrome::resetChildrenForRetry(*node);
+        NAVIDROME_LOG("UI", "expand: retrying " + node->displayName);
+    }
+    loadChildren(node);
+    return 0;
+}
+
+void BrowserWindow::deleteChildItems(HTREEITEM hParent) {
+    TreeRebuild rebuild(*this);
+    for (HTREEITEM h = m_tree.GetChildItem(hParent); h;) {
+        HTREEITEM next = m_tree.GetNextSiblingItem(h);
+        m_nodeMap.erase(h);
+        m_tree.DeleteItem(h);
+        h = next;
+    }
+}
+
+bool BrowserWindow::retryFailedLoad(HTREEITEM hItem) {
+    auto node = nodeForItem(hItem);
+    if (!node || node->type != NavidromeNode::Error) return false;
+    HTREEITEM hParent = m_tree.GetParentItem(hItem);
+    auto parent = nodeForItem(hParent);
+    if (!parent) return true;
+    m_tree.SelectItem(hParent);
+    deleteChildItems(hParent);
+    navidrome::resetChildrenForRetry(*parent);
+    NAVIDROME_LOG("UI", "retrying " + parent->displayName);
+    loadChildren(parent);
+    m_tree.Expand(hParent, TVE_EXPAND);
+    return true;
+}
+
+void BrowserWindow::loadChildren(const std::shared_ptr<NavidromeNode>& node) {
+    if (!node || node->childrenLoaded || node->isLoading) return;
     node->isLoading = true;
 
     auto loadNode = std::make_shared<NavidromeNode>();
@@ -563,8 +653,6 @@ LRESULT BrowserWindow::OnTreeExpanding(LPNMHDR pnmh) {
         PostMessage(WM_NAVIDROME_CHILDREN,
                     reinterpret_cast<WPARAM>(payload), 0);
     }).detach();
-
-    return 0;
 }
 
 LRESULT BrowserWindow::OnTreeDblClick(LPNMHDR) {
@@ -572,6 +660,7 @@ LRESULT BrowserWindow::OnTreeDblClick(LPNMHDR) {
     if (!hSel) return 0;
     auto node = nodeForItem(hSel);
     if (!node) return 0;
+    if (retryFailedLoad(hSel)) return 0;
     if (node->type == NavidromeNode::Song || node->type == NavidromeNode::Radio)
         enqueueNodes({ node }, true);
     else if (navidrome::isAllSongsNode(*node))
@@ -653,7 +742,23 @@ LRESULT CALLBACK BrowserWindow::TreeSubclassProc(HWND hWnd, UINT msg, WPARAM wPa
                                                  LPARAM lParam, UINT_PTR, DWORD_PTR ref) {
     auto* self = reinterpret_cast<BrowserWindow*>(ref);
     if (msg == WM_LBUTTONDOWN && self->onTreeLButtonDown(lParam)) return 0;
+    if (msg == WM_KEYDOWN && self->onTreeKeyDown(wParam)) return 0;
     return ::DefSubclassProc(hWnd, msg, wParam, lParam);
+}
+
+bool BrowserWindow::onTreeKeyDown(WPARAM key) {
+    const bool ctrl = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
+    if (key == VK_F5 && !ctrl) {
+        NAVIDROME_LOG("UI", "key: F5 refresh");
+        OnRefresh(0, 0, nullptr);
+        return true;
+    }
+    if (key == 'F' && ctrl) {
+        m_search.SetFocus();
+        m_search.SendMessage(EM_SETSEL, 0, -1);
+        return true;
+    }
+    return false;
 }
 
 LRESULT BrowserWindow::OnTreeSelChanged(LPNMHDR pnmh) {
@@ -661,6 +766,11 @@ LRESULT BrowserWindow::OnTreeSelChanged(LPNMHDR pnmh) {
     auto* pnm = reinterpret_cast<LPNMTREEVIEW>(pnmh);
     HTREEITEM now = pnm->itemNew.hItem;
     if (!now) return 0;
+    if (!m_restoringSelection) {
+        m_restore.cancel();
+        m_restoreWaiting = nullptr;
+    }
+    savePath(now);
     const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
     if (pnm->action == TVC_BYKEYBOARD && shift && m_selAnchor && m_nodeMap.count(m_selAnchor)) {
         selectRange(m_selAnchor, now);
@@ -814,7 +924,99 @@ void BrowserWindow::OnRandomMix(UINT, int, HWND) {
     }).detach();
 }
 
+namespace {
+
+class TreeDropSource : public IDropSource {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+        if (riid == IID_IUnknown || riid == IID_IDropSource) {
+            *ppv = static_cast<IDropSource*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *ppv = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&m_refs)); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const LONG left = InterlockedDecrement(&m_refs);
+        if (left == 0) delete this;
+        return static_cast<ULONG>(left);
+    }
+    HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL escape, DWORD keys) override {
+        if (escape) return DRAGDROP_S_CANCEL;
+        if (!(keys & MK_LBUTTON)) return DRAGDROP_S_DROP;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
+
+private:
+    LONG m_refs = 1;
+};
+
+struct DragPayload {
+    std::vector<std::shared_ptr<NavidromeNode>> songs;
+    std::string error;
+};
+
+}
+
+LRESULT BrowserWindow::OnTreeBeginDrag(LPNMHDR pnmh) {
+    auto* pnm = reinterpret_cast<LPNMTREEVIEW>(pnmh);
+    std::vector<std::shared_ptr<NavidromeNode>> nodes;
+    if (isSelected(pnm->itemNew.hItem)) {
+        nodes = selectedNodes();
+    } else if (auto n = nodeForItem(pnm->itemNew.hItem)) {
+        m_tree.SelectItem(pnm->itemNew.hItem);
+        nodes = { n };
+    }
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [](const auto& n) {
+        return !n || !navidrome::browserNodeRestorable(n->type);
+    }), nodes.end());
+    if (nodes.empty()) return 0;
+    NAVIDROME_LOG("UI", "drag: resolving " + std::to_string(nodes.size()) + " node(s)");
+    setStatus(tr("Loading tracks…"));
+    std::thread([this, nodes]() {
+        auto* payload = new DragPayload{};
+        payload->songs = navidrome::collectSelectionSongs(browserClient(), nodes, &payload->error);
+        if (!PostMessage(WM_NAVIDROME_DRAG, reinterpret_cast<WPARAM>(payload), 0)) delete payload;
+    }).detach();
+    return 0;
+}
+
+LRESULT BrowserWindow::OnNavidromeDrag(UINT, WPARAM wParam, LPARAM, BOOL&) {
+    std::unique_ptr<DragPayload> payload(reinterpret_cast<DragPayload*>(wParam));
+    if (payload->songs.empty()) {
+        if (!payload->error.empty()) NAVIDROME_WARN("UI", "drag: " + payload->error);
+        setStatus(payload->error.empty() ? tr("No tracks found") : trf("Error: {0}", { payload->error }));
+        return 0;
+    }
+    if (!(::GetAsyncKeyState(VK_LBUTTON) & 0x8000)) {
+        NAVIDROME_LOG("UI", "drag: tracks arrived after the button was released");
+        setStatus(tr("The tracks weren't ready when you let go: drag again."));
+        return 0;
+    }
+    const metadb_handle_list tracks = navidrome::makeTrackHandles(
+        payload->songs, [this](const std::string& id) { return radioStationURL(id); });
+    if (tracks.get_count() == 0) { setStatus(tr("No tracks found")); return 0; }
+    pfc::com_ptr_t<IDataObject> data = ole_interaction::get()->create_dataobject(tracks);
+    auto* source = new TreeDropSource();
+    DWORD effect = DROPEFFECT_NONE;
+    setStatus(trf("Dragging {0} track(s)", { std::to_string(tracks.get_count()) }));
+    const HRESULT hr = ::DoDragDrop(data.get_ptr(), source, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK, &effect);
+    source->Release();
+    NAVIDROME_LOG("UI", "drag: " + std::to_string(tracks.get_count()) + " track(s), " +
+                            (hr == DRAGDROP_S_DROP ? "dropped" : "cancelled") + " (effect " + std::to_string(effect) + ")");
+    setStatus(hr == DRAGDROP_S_DROP ? trf("Added {0} tracks", { std::to_string(tracks.get_count()) }) : std::string());
+    return 0;
+}
+
 LRESULT BrowserWindow::OnTreeReturn(LPNMHDR) {
+    if (HTREEITEM hSel = m_tree.GetSelectedItem(); hSel && retryFailedLoad(hSel)) return 0;
+    if (::GetKeyState(VK_SHIFT) & 0x8000) {
+        queueSelected(false, false);
+        return 0;
+    }
     queueSelected(true, true);
     return 0;
 }
@@ -853,8 +1055,8 @@ void BrowserWindow::OnContextMenu(CWindow wnd, CPoint point) {
 
     CMenu menu;
     menu.CreatePopupMenu();
-    menu.AppendMenu(MF_STRING, IDC_PLAY, trw("Play Now").c_str());
-    menu.AppendMenu(MF_STRING, IDC_ADD,  trw("Add to Playlist").c_str());
+    menu.AppendMenu(MF_STRING, IDC_PLAY, (trw("Play Now") + L"\t" + trw("Enter")).c_str());
+    menu.AppendMenu(MF_STRING, IDC_ADD,  (trw("Add to Playlist") + L"\t" + trw("Shift+Enter")).c_str());
     menu.AppendMenu(MF_STRING, IDC_PLAY_SIMILAR, trw("Instant Mix").c_str());
     if (navidrome::audioMuseSettings().configured()) {
         menu.AppendMenu(MF_STRING, IDC_ALCHEMY, trw("Song Alchemy (AudioMuse-AI)").c_str());

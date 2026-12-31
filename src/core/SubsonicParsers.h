@@ -86,7 +86,13 @@ inline void parseMultiValues(const json::Value& s, TrackTags& t) {
     strings("moods", "mood");
     strings("groupings", "grouping");
     names("works", "work");
-    names("movements", "movementname");
+    for (auto* e : s["movements"].items()) {
+        addMultiValue(t, "movementname", jStr(*e, "name"));
+        const int number = jInt(*e, "number");
+        if (number > 0) addMultiValue(t, "movementnumber", std::to_string(number));
+        const int total = jInt(*e, "count");
+        if (total > 0) addMultiValue(t, "movementtotal", std::to_string(total));
+    }
 }
 
 inline ReplayGain parseReplayGain(const json::Value& o) {
@@ -154,6 +160,15 @@ inline Song parseSong(const json::Value& s) {
     so.plays.count      = jInt(s, "playCount");
     so.plays.lastPlayed = jStr(s, "played");
     return so;
+}
+
+inline std::vector<Song> parseSonicMatchSongs(const json::Value& root) {
+    std::vector<Song> out;
+    for (auto* m : root["sonicMatch"].items()) {
+        Song s = parseSong((*m)["entry"]);
+        if (!s.id.empty()) out.push_back(std::move(s));
+    }
+    return out;
 }
 
 inline Album parseAlbum(const json::Value& a) {

@@ -39,6 +39,86 @@ TEST_CASE(testHiddenCategories) {
           "buildCategoryNodes drops hidden kinds and keeps the rest in order");
 }
 
+TEST_CASE(testBrowserPathRestore) {
+    using navidrome::BrowserNode;
+    BrowserNode artist;
+    artist.type = BrowserNode::Artist;
+    artist.id = "ar/1";
+    BrowserNode top;
+    top.type = BrowserNode::Category;
+    top.category = BrowserNode::CatArtistTopSongs;
+    BrowserNode similar = top;
+    similar.category = BrowserNode::CatArtistSimilarArtists;
+    check(navidrome::browserNodeKey(top) != navidrome::browserNodeKey(similar),
+          "categories without an id are told apart by their kind");
+    BrowserNode album;
+    album.type = BrowserNode::Album;
+    album.id = "al 2";
+    album.category = BrowserNode::CatGenres;
+    BrowserNode sameAlbum = album;
+    sameAlbum.category = BrowserNode::CatStarred;
+    check(navidrome::browserNodeKey(album) == navidrome::browserNodeKey(sameAlbum),
+          "a non-category node's key ignores the unused category field");
+    const std::vector<std::string> keys = { navidrome::browserNodeKey(artist), navidrome::browserNodeKey(album) };
+    const std::string saved = navidrome::joinBrowserPath(keys);
+    check(saved.find("ar/1") == std::string::npos, "ids are encoded so a '/' in one can't split the path");
+    check(navidrome::splitBrowserPath(saved) == keys, "a saved path splits back into its keys");
+    check(navidrome::splitBrowserPath("").empty(), "an empty setting restores nothing");
+
+    navidrome::BrowserPathRestore restore;
+    check(!restore.active(), "nothing to restore before start");
+    restore.start(saved);
+    check(restore.active() && restore.nextKey() == keys[0], "the walk starts at the root key");
+    check(!restore.advance() && restore.nextKey() == keys[1], "one level down");
+    check(restore.advance() && !restore.active(), "the walk ends at the saved node");
+    restore.start(saved);
+    restore.cancel();
+    check(!restore.active(), "cancel stops the walk");
+    check(!navidrome::browserNodeRestorable(BrowserNode::Loading) &&
+              !navidrome::browserNodeRestorable(BrowserNode::Error) &&
+              navidrome::browserNodeRestorable(BrowserNode::Song),
+          "loading and error rows are never saved");
+}
+
+TEST_CASE(testTrackDragLines) {
+    navidrome::Song a;
+    a.id = "s1";
+    a.title = "One";
+    navidrome::Song b;
+    b.id = "s2";
+    b.title = "Two";
+    auto radio = std::make_shared<navidrome::BrowserNode>();
+    radio->type = navidrome::BrowserNode::Radio;
+    radio->id = "r1";
+    const std::string lines = navidrome::trackDragLines(
+        { navidrome::makeSongNode(a), radio, navidrome::makeSongNode(b) });
+    const auto nl = lines.find('\n');
+    check(nl != std::string::npos && lines.find('\n', nl + 1) == std::string::npos,
+          "one line per song, radio stations left out");
+    check(lines.rfind("0\tnavidrome://track/s1", 0) == 0, "each line is subsong, tab, track URI");
+    check(lines.find("0\tnavidrome://track/s2", nl) == nl + 1, "songs keep their order");
+    check(navidrome::trackDragLines({}).empty(), "nothing selected, nothing written");
+}
+
+TEST_CASE(testChildLoadRetry) {
+    using navidrome::BrowserNode;
+    auto album = std::make_shared<BrowserNode>();
+    album->type = BrowserNode::Album;
+    album->childrenLoaded = true;
+    album->children = { navidrome::childLoadErrorNode("HTTP 502") };
+    check(album->children.front()->type == BrowserNode::Error, "a failed load leaves one error row");
+    check(album->children.front()->displayName.find("HTTP 502") != std::string::npos,
+          "the error row quotes the server error");
+    check(navidrome::childrenFailed(*album), "a node whose only child is an error row failed");
+    navidrome::resetChildrenForRetry(*album);
+    check(!album->childrenLoaded && album->children.empty() && !album->isLoading,
+          "a retry clears the children so the next expand fetches again");
+    check(!navidrome::childrenFailed(*album), "a reset node is no longer failed");
+    album->childrenLoaded = true;
+    album->children = { navidrome::makeSongNode(navidrome::Song{}) };
+    check(!navidrome::childrenFailed(*album), "loaded songs are not a failure");
+}
+
 TEST_CASE(testDecadeHelpers) {
     using navidrome::BrowserNode;
     using V = std::vector<int>;
@@ -224,6 +304,15 @@ TEST_CASE(testBrowserModel) {
           "an unrated, unbookmarked, zero-length song shows just its title");
     check(navidrome::singleColumnLabel(*pn, nullptr) == "Plain",
           "singleColumnLabel adds nothing when there are no markers");
+
+    pn->offline = true;
+    check(navidrome::nodeDisplay(*pn).name == "\xE2\xA4\x93 Plain",
+          "an offline song row is prefixed with the offline-copy glyph");
+    navidrome::Album offlineAlbum; offlineAlbum.id = "al1"; offlineAlbum.name = "Al";
+    auto offlineAlbumNode = navidrome::makeAlbumNode(offlineAlbum);
+    offlineAlbumNode->offline = true;
+    check(navidrome::nodeDisplay(*offlineAlbumNode).name == "Al",
+          "the offline glyph is only applied to song rows, not albums");
 
     navidrome::PodcastEpisode pendingEp;
     pendingEp.id = "ep1"; pendingEp.streamId = "s10"; pendingEp.title = "Pending";

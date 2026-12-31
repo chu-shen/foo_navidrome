@@ -29,6 +29,7 @@ struct SubsonicSettings {
     std::string username;
     std::string password;
     std::string salt;
+    std::string apiKey;
     std::string streamFormat;
     int         maxBitrate = 0;
     bool        libraryFilter = false;
@@ -49,6 +50,7 @@ public:
     bool         ping(std::string& outError);
     bool         serverInfo(ServerInfo& out, std::string& outError);
     bool         capabilities(ServerInfo& out);
+    bool         tokenInfo(std::string& outUsername, std::string& outError);
 
     std::vector<MusicFolder>  getMusicFolders(std::string& outError);
     std::vector<MusicFolder>  cachedMusicFolders();
@@ -70,6 +72,9 @@ public:
     std::vector<Genre> getGenres(std::string& outError);
     std::vector<Song>  getSongsForGenre(const std::string& genre, int count, std::string& outError);
     std::vector<Song>  getSimilarSongs(const std::string& itemId, int count, std::string& outError);
+    std::vector<Song>  getSonicSimilarTracks(const std::string& songId, int count, std::string& outError);
+    std::vector<Song>  findSonicPath(const std::string& startSongId, const std::string& endSongId,
+                                     int count, std::string& outError);
     std::vector<Song>  getRandomSongs(int count, std::string& outError);
     std::vector<Song>  getAllSongs(std::string& outError, int pageSize = kAllSongsPageSize, long long expected = 0,
                                    std::vector<std::string>* pages = nullptr);
@@ -129,6 +134,8 @@ public:
 
     bool scrobble(const std::string& songId, bool submission, std::string& outError);
     bool submitScrobbles(const std::vector<PendingScrobble>& items, std::string& outError);
+    bool reportPlayback(const std::string& songId, std::int64_t positionMs, const char* state,
+                        bool ignoreScrobble, std::string& outError);
 
     std::string authParams() const;
     std::string buildURL(const std::string& endpoint, const std::string& extra = "") const;

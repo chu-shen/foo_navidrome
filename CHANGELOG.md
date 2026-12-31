@@ -1,3 +1,70 @@
+## [1.55.0](https://github.com/santiagorod92/foo_navidrome/compare/v1.54.0...v1.55.0) (2026-12-30)
+
+### Highlights
+- **Sign in with a Navidrome API key.** On *Preferences › Tools › Navidrome* you can paste a
+  revocable, per-player **API key** instead of a password (create one in your Navidrome account ›
+  Players; needs **Navidrome 0.65** or newer). It's one or the other: while a key is set the user
+  name and password are greyed out and ignored. The key is masked and never appears in the log or
+  Copy Diagnostics.
+- **Sonic Path.** Select two or more Navidrome tracks, right-click › *Navidrome › Sonic Path*, and
+  get a new playlist that moves gradually from the first track to the last through audio-similar
+  songs. It needs a server with audio analysis (the OpenSubsonic `sonicSimilarity` extension, e.g.
+  the AudioMuse-AI plugin) and tells you when the server can't build one.
+
+### Added
+- **browser:** **Instant Mix** from a single song now uses the server's audio-similarity engine
+  (`getSonicSimilarTracks`, OpenSubsonic `sonicSimilarity`) when the server advertises it, for
+  closer matches, and falls back to the previous behaviour otherwise.
+- **tracks:** classical **movement number and total** are exported (`movementnumber` /
+  `movementtotal`) alongside the movement name.
+- **browser:** songs that already have an offline copy are marked with a `⤓` prefix in the browser
+  tree.
+
+### Changed
+- **scrobble:** when the server supports it (**Navidrome 0.62+**, OpenSubsonic `playbackReport`),
+  *now playing* is reported through `reportPlayback`, so Navidrome shows a live position and
+  play/pause/stop state while you listen. The play count is unchanged, and the whole thing follows
+  the *Report plays to Navidrome* switch.
+
+## [1.54.0](https://github.com/santiagorod92/foo_navidrome/compare/v1.53.0...v1.54.0) (2026-12-30)
+
+### Added
+- Preferences › Tools › Navidrome shows the installed version (`Version: X.Y.Z`) under the author line, above
+  the GitHub link, on Windows and macOS.
+
+## [1.53.0](https://github.com/santiagorod92/foo_navidrome/compare/v1.52.0...v1.53.0) (2026-12-30)
+
+### Added
+- **browser:** drag songs, albums, artists or a whole selection from the Navidrome Browser onto a
+  playlist. On Windows it works with any foobar2000 playlist; on macOS with a
+  [JS Panel](https://github.com/santiagorod92/foo_js_panel) playlist, or a single song as a URL
+  (foobar2000 for Mac's own playlist doesn't take tracks dragged from a component).
+- **browser:** the browser remembers where you were: the row you selected last is expanded to and
+  selected again when the browser opens, after **Refresh** and after clearing a search.
+- **browser:** keyboard shortcuts: Enter plays, Shift+Enter adds to the playlist, F5 (Cmd+R on macOS)
+  refreshes and Ctrl+F (Cmd+F) jumps to the search field. The right-click menu shows them next to
+  **Play Now** and **Add to Playlist**.
+
+### Changed
+- **browser:** when an album, artist or list can't be loaded, the tree shows an error row with the
+  reason instead of an empty node; double-click it or press Enter to try again (collapsing and
+  expanding the node retries too).
+- **art:** cover art is kept in a disk cache (`foo_navidrome-covers` in the foobar2000 profile, up to
+  256 MB, oldest dropped first), so after a restart it shows without asking the server again.
+- **windows:** requests to the server reuse one connection and ask for compressed responses (gzip,
+  HTTP/2 where Windows has it), as macOS already did: browsing is quicker on a remote server.
+
+## [1.52.0](https://github.com/santiagorod92/foo_navidrome/compare/v1.51.3...v1.52.0) (2026-12-29)
+
+### Highlights
+- **Updates install themselves.** Once a day, shortly after foobar2000 starts, the component
+  looks for new releases of Panels UI, JS Panel and Navidrome (the ones you have installed),
+  shows what changed and, if you say yes, downloads them, checks their SHA-256 checksum and has
+  foobar2000 install them when it restarts, on Windows and macOS. *File › Navidrome › Check for
+  updates...*, or the button of the same name under Logs and Troubleshooting on the Preferences ›
+  Tools › Navidrome page, checks right away; *Check for updates automatically* turns the daily
+  check off.
+
 ## [1.51.3](https://github.com/santiagorod92/foo_navidrome/compare/v1.51.2...v1.51.3) (2026-12-28)
 
 ### Fixed
@@ -87,7 +154,7 @@
   `navidrome://` folder. With Panels UI and JS Panel installed, once the folder is there they take
   the server's songs from the Media Library and stop adding them on their own, so every song shows
   up once. See
-  [Navidrome in the Media Library](https://github.com/santiagorod92/foo_navidrome#navidrome-in-the-media-library).
+  [Navidrome in the Media Library](https://github.com/santiagorod92/foo_navidrome/blob/main/docs/user-guide.md#navidrome-in-the-media-library).
 
 ## [1.49.1](https://github.com/santiagorod92/foo_navidrome/compare/v1.49.0...v1.49.1) (2026-12-05)
 

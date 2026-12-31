@@ -114,6 +114,93 @@ TEST_CASE(testSubsonicCore) {
 
     {
         FakeTransport tx; FakeSettings cfg; cfg.s = basicSettings();
+        tx.routes.push_back({"getSonicSimilarTracks.view",
+            R"({"subsonic-response":{"status":"ok","sonicMatch":[{"entry":{"id":"a","title":"A"},"similarity":0.9},{"entry":{"id":"b","title":"B"},"similarity":0.4}]}})"});
+        SubsonicCore core(tx, cfg);
+        std::string err;
+        auto songs = core.getSonicSimilarTracks("song 1", 5, err);
+        check(err.empty() && songs.size() == 2 && songs[0].id == "a" && songs[1].id == "b",
+              "getSonicSimilarTracks parses each sonicMatch entry into a song in order");
+        check(tx.urls.size() == 1 &&
+              tx.urls[0].find("/rest/getSonicSimilarTracks.view?") != std::string::npos &&
+              tx.urls[0].find("&id=song%201") != std::string::npos &&
+              tx.urls[0].find("&count=5") != std::string::npos,
+              "getSonicSimilarTracks sends the encoded song id and count");
+        check(core.getSonicSimilarTracks("", 5, err).empty() && tx.urls.size() == 1,
+              "getSonicSimilarTracks sends nothing without a song id");
+    }
+
+    {
+        FakeTransport tx; FakeSettings cfg; cfg.s = basicSettings();
+        tx.routes.push_back({"findSonicPath.view",
+            R"({"subsonic-response":{"status":"ok","sonicMatch":[{"entry":{"id":"start","title":"S"},"similarity":1.0},{"entry":{"id":"mid","title":"M"},"similarity":0.6},{"entry":{"id":"end","title":"E"},"similarity":0.45}]}})"});
+        SubsonicCore core(tx, cfg);
+        std::string err;
+        auto path = core.findSonicPath("start", "end", 25, err);
+        check(err.empty() && path.size() == 3 && path.front().id == "start" && path.back().id == "end",
+              "findSonicPath returns the ordered path start..end");
+        check(tx.urls.size() == 1 &&
+              tx.urls[0].find("/rest/findSonicPath.view?") != std::string::npos &&
+              tx.urls[0].find("&startSongId=start") != std::string::npos &&
+              tx.urls[0].find("&endSongId=end") != std::string::npos,
+              "findSonicPath sends both endpoint song ids");
+        check(core.findSonicPath("start", "", 25, err).empty() && tx.urls.size() == 1,
+              "findSonicPath sends nothing without both endpoints");
+    }
+
+    {
+        FakeTransport tx; FakeSettings cfg; cfg.s = basicSettings();
+        cfg.s.apiKey = "nd_abc 123";
+        SubsonicCore core(tx, cfg);
+        const std::string url = core.buildURL("ping.view");
+        check(url.find("apiKey=nd_abc%20123") != std::string::npos,
+              "an API key is sent as apiKey= (percent-encoded)");
+        check(url.find("u=") == std::string::npos && url.find("&t=") == std::string::npos &&
+              url.find("&s=") == std::string::npos,
+              "apiKey auth omits u/t/s (OpenSubsonic rejects mixing them, error 43)");
+        check(core.isConfigured(), "isConfigured true with a URL and an API key, no username/password");
+        FakeSettings noAuth; noAuth.s.serverUrl = "http://h";
+        SubsonicCore coreNoAuth(tx, noAuth);
+        check(!coreNoAuth.isConfigured(), "isConfigured false with neither API key nor username/password");
+    }
+
+    {
+        FakeTransport tx; FakeSettings cfg; cfg.s = basicSettings(); cfg.s.apiKey = "k";
+        tx.routes.push_back({"tokenInfo.view",
+            R"({"subsonic-response":{"status":"ok","tokenInfo":{"username":"alice"}}})"});
+        SubsonicCore core(tx, cfg);
+        std::string user, err;
+        check(core.tokenInfo(user, err) && err.empty() && user == "alice" &&
+              tx.urls.back().find("/rest/tokenInfo.view?") != std::string::npos &&
+              tx.urls.back().find("apiKey=k") != std::string::npos,
+              "tokenInfo returns the username the API key belongs to");
+    }
+
+    {
+        FakeTransport tx; FakeSettings cfg; cfg.s = basicSettings();
+        tx.routes.push_back({"reportPlayback.view",
+            R"({"subsonic-response":{"status":"ok"}})"});
+        SubsonicCore core(tx, cfg);
+        std::string err;
+        check(core.reportPlayback("song 1", 42000, "playing", true, err) && err.empty() &&
+              tx.urls.back().find("/rest/reportPlayback.view?") != std::string::npos &&
+              tx.urls.back().find("&mediaId=song%201") != std::string::npos &&
+              tx.urls.back().find("&mediaType=song") != std::string::npos &&
+              tx.urls.back().find("&positionMs=42000") != std::string::npos &&
+              tx.urls.back().find("&state=playing") != std::string::npos &&
+              tx.urls.back().find("&ignoreScrobble=true") != std::string::npos,
+              "reportPlayback sends mediaId/mediaType/positionMs/state and ignoreScrobble when asked");
+        check(core.reportPlayback("s2", 0, "stopped", false, err) &&
+              tx.urls.back().find("&state=stopped") != std::string::npos &&
+              tx.urls.back().find("ignoreScrobble") == std::string::npos,
+              "reportPlayback omits ignoreScrobble when false");
+        const std::size_t before = tx.urls.size();
+        check(!core.reportPlayback("", 0, "playing", true, err) && tx.urls.size() == before,
+              "reportPlayback sends nothing without a media id");
+    }
+
+    {
+        FakeTransport tx; FakeSettings cfg; cfg.s = basicSettings();
         tx.forcedError = { navidrome::ErrorKind::Network, 0, 0, "reset" };
         tx.failTimes = 2;
         SubsonicCore core(tx, cfg);
@@ -299,6 +386,7 @@ TEST_CASE(testRunLibraryScan) {
     }
     check(navidrome::scanProgressText(7) == "Scanning… 7 processed", "scan progress text");
     check(navidrome::scanCompleteText(9) == "Scan complete — 9 items", "scan complete text");
+    check(navidrome::prefsVersionLine("1.2.3") == "Version: 1.2.3", "preferences version line");
     check(navidrome::scanFailedText("") == "Scan failed: unknown error", "scan failure without a message");
 }
 

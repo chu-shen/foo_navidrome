@@ -16,6 +16,7 @@
 #define WM_NAVIDROME_PLAYLISTS (WM_USER + 103)
 #define WM_NAVIDROME_RADIO (WM_USER + 104)
 #define WM_NAVIDROME_SEARCH (WM_USER + 105)
+#define WM_NAVIDROME_DRAG (WM_USER + 106)
 
 using NavidromeNode = navidrome::BrowserNode;
 
@@ -52,11 +53,13 @@ public:
         MESSAGE_HANDLER(WM_NAVIDROME_PLAYLISTS, OnNavidromePlaylists)
         MESSAGE_HANDLER(WM_NAVIDROME_RADIO,      OnNavidromeRadio)
         MESSAGE_HANDLER(WM_NAVIDROME_SEARCH,     OnNavidromeSearch)
+        MESSAGE_HANDLER(WM_NAVIDROME_DRAG,       OnNavidromeDrag)
         MSG_WM_TIMER(OnTimer)
         NOTIFY_CODE_HANDLER_EX(TVN_ITEMEXPANDING, OnTreeExpanding)
         NOTIFY_CODE_HANDLER_EX(TVN_SELCHANGED,    OnTreeSelChanged)
         NOTIFY_CODE_HANDLER_EX(NM_DBLCLK,        OnTreeDblClick)
         NOTIFY_CODE_HANDLER_EX(NM_RETURN,        OnTreeReturn)
+        NOTIFY_CODE_HANDLER_EX(TVN_BEGINDRAG,    OnTreeBeginDrag)
         MSG_WM_CONTEXTMENU(OnContextMenu)
         MSG_WM_ERASEBKGND(OnEraseBkgnd)
         MSG_WM_CTLCOLOREDIT(OnCtlColorEdit)
@@ -142,11 +145,14 @@ private:
     LRESULT OnNavidromePlaylists(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnNavidromeRadio(UINT, WPARAM, LPARAM, BOOL&);
     LRESULT OnNavidromeSearch(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnNavidromeDrag(UINT, WPARAM, LPARAM, BOOL&);
+    LRESULT OnTreeBeginDrag(LPNMHDR);
     void    OnTimer(UINT_PTR id);
     LRESULT OnTreeExpanding(LPNMHDR);
     LRESULT OnTreeSelChanged(LPNMHDR);
     LRESULT OnTreeDblClick(LPNMHDR);
     LRESULT OnTreeReturn(LPNMHDR);
+    bool    onTreeKeyDown(WPARAM key);
     void    OnContextMenu(CWindow wnd, CPoint point);
     void    OnAdd(UINT, int, HWND);
     void    OnPlay(UINT, int, HWND);
@@ -180,6 +186,12 @@ private:
     void    loadArtists();
     void    populateRoot(LoadedPayload* payload);
     void    populateChildren(LoadedPayload* payload);
+    void    loadChildren(const std::shared_ptr<NavidromeNode>& node);
+    bool    retryFailedLoad(HTREEITEM hItem);
+    void    deleteChildItems(HTREEITEM hParent);
+    void    startPathRestore();
+    void    continuePathRestore(HTREEITEM hParent);
+    void    savePath(HTREEITEM hItem);
     void    populateSearchResults(LoadedPayload* payload);
     void    restoreBrowseTree();
     void    clearTree();
@@ -256,6 +268,9 @@ private:
 
     HTREEITEM     m_selAnchor = nullptr;
     bool          m_treeRebuilding = false;
+    navidrome::BrowserPathRestore m_restore;
+    NavidromeNode* m_restoreWaiting = nullptr;
+    bool          m_restoringSelection = false;
 
     bool          m_embedded = false;
     static std::vector<BrowserWindow*> s_open;

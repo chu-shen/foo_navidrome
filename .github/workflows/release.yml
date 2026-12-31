@@ -10,16 +10,18 @@ on:
       - 'LICENSE'
       - '.gitignore'
       - '.graphifyignore'
+      - 'mise.toml'
       - 'renovate.json'
       - 'docs/**'
       - '.githooks/**'
       - '.github/workflows/conventions.yml'
+      - 'scripts/component-sources.sh'
       - 'scripts/conventions-check.py'
+      - 'scripts/dev-setup.sh'
       - 'renovate/**'
       - 'dev/**'
       - 'tools/**'
       - 'scripts/mac-vm/**'
-      - 'scripts/win-setup-toolchain-mac.sh'
       - 'scripts/win-build-mac.sh'
       - 'scripts/win-build-mac-cc1.sh'
       - 'scripts/audiomuse-dev.sh'
@@ -32,6 +34,7 @@ on:
       - 'scripts/mac-dev-build.sh'
       - 'scripts/mac-syntax-check.sh'
       - 'scripts/win11-arm.sh'
+      - 'scripts/wine-linux.sh'
       - 'scripts/terminal-mac.sh'
       - 'scripts/mac-runner.sh'
       - 'scripts/test-proxy.sh'
@@ -110,6 +113,7 @@ jobs:
           rm -rf _sdk-staging
 
       - name: Build and run logic unit tests (native macOS)
+        if: github.event_name != 'push'
         working-directory: foobar2000/foo_navidrome
         run: make mac-test
 

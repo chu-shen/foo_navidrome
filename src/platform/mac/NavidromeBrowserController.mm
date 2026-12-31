@@ -1,12 +1,15 @@
 #import "NavidromeBrowserController+Private.h"
 #import "MacI18n.h"
 #import "MacSubsonicBrowserClient.h"
+#import <objc/runtime.h>
 #include "../../core/SubsonicTypes.h"
 #include "../../core/NavidromeBrowserModel.h"
 #include "../../core/NavidromeBrowserEnqueue.h"
 #include "../../core/NavidromeAudioMuse.h"
 #include "../../core/NavidromeLastFm.h"
+#include "../../core/NavidromeOfflineCache.h"
 #include "../../core/NavidromeDebugLog.h"
+#include "../../core/NavidromeSettings.h"
 #include "../../core/NavidromeLibraryPlatform.h"
 #include <SDK/playlist.h>
 #include <SDK/metadb.h>
@@ -17,6 +20,39 @@ navidrome::IBrowserClient& NBCBrowserClient() {
     static std::unique_ptr<navidrome::IBrowserClient> inst = navidrome::makeMacBrowserClient();
     return *inst;
 }
+
+@interface NavidromeTrackDragProvider : NSObject <NSPasteboardItemDataProvider>
+@property (nonatomic, copy) NSArray<NavidromeNode *> *nodes;
+@property (nonatomic, weak) NavidromeBrowserController *browser;
+@end
+
+@implementation NavidromeTrackDragProvider {
+    NSArray<NavidromeNode *> *_songs;
+}
+
+- (NSArray<NavidromeNode *> *)resolvedSongs {
+    if (_songs) return _songs;
+    NSError *err = nil;
+    _songs = [self.browser collectSelectionSongs:self.nodes error:&err] ?: @[];
+    if (err) NAVIDROME_WARN("UI", "drag: " + NBCStr(err.localizedDescription));
+    NAVIDROME_LOG("UI", "drag: " + std::to_string(self.nodes.count) + " node(s) -> " +
+                            std::to_string(_songs.count) + " track(s)");
+    return _songs;
+}
+
+- (void)pasteboard:(NSPasteboard *)pasteboard item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    std::vector<navidrome::BrowserNodePtr> core;
+    for (NavidromeNode *n in [self resolvedSongs])
+        core.push_back(std::make_shared<navidrome::BrowserNode>([n coreNode]));
+    if ([type isEqualToString:NSPasteboardTypeURL]) {
+        if (core.size() != 1) return;
+        const std::string uri = navidrome::buildTrackURI(navidrome::trackURIFromNode(*core.front()));
+        [item setString:@(uri.c_str()) forType:NSPasteboardTypeURL];
+        return;
+    }
+    [item setString:@(navidrome::trackDragLines(core).c_str()) forType:type];
+}
+@end
 
 @implementation NavidromeNode
 
@@ -111,17 +147,35 @@ NBCWrapList(const std::vector<navidrome::BrowserNodePtr> &nodes) {
 
 @interface NavidromeCommitOutlineView : NSOutlineView
 @property (nonatomic, copy) void (^onCommit)(void);
+@property (nonatomic, copy) void (^onAdd)(void);
+@property (nonatomic, copy) void (^onRefresh)(void);
+@property (nonatomic, copy) void (^onFind)(void);
 @end
 
 @implementation NavidromeCommitOutlineView
 - (void)keyDown:(NSEvent *)event {
     NSString *chars = event.charactersIgnoringModifiers;
     unichar c = chars.length ? [chars characterAtIndex:0] : 0;
+    const BOOL shift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
+    if ((c == NSCarriageReturnCharacter || c == NSEnterCharacter) && shift && self.onAdd) {
+        self.onAdd();
+        return;
+    }
     if ((c == NSCarriageReturnCharacter || c == NSEnterCharacter) && self.onCommit) {
         self.onCommit();
         return;
     }
     [super keyDown:event];
+}
+
+- (BOOL)performKeyEquivalent:(NSEvent *)event {
+    const NSEventModifierFlags mods = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
+    if (self.window.firstResponder == self && mods == NSEventModifierFlagCommand) {
+        NSString *chars = event.charactersIgnoringModifiers.lowercaseString;
+        if ([chars isEqualToString:@"r"] && self.onRefresh) { self.onRefresh(); return YES; }
+        if ([chars isEqualToString:@"f"] && self.onFind) { self.onFind(); return YES; }
+    }
+    return [super performKeyEquivalent:event];
 }
 
 - (NSMenu *)menuForEvent:(NSEvent *)event {
@@ -192,6 +246,18 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
     NavidromeCommitOutlineView *outline = [[NavidromeCommitOutlineView alloc] init];
     __weak typeof(self) weakSelf = self;
     outline.onCommit = ^{ [weakSelf commitSelectionFromKeyboard]; };
+    outline.onAdd = ^{
+        NavidromeBrowserController *strongSelf = weakSelf;
+        if (strongSelf) [strongSelf addNodesToPlaylist:[strongSelf selectedNodes] play:NO];
+    };
+    outline.onRefresh = ^{
+        NAVIDROME_LOG("UI", "key: Cmd+R refresh");
+        [weakSelf refresh:nil];
+    };
+    outline.onFind = ^{
+        NavidromeBrowserController *strongSelf = weakSelf;
+        if (strongSelf) [strongSelf.view.window makeFirstResponder:strongSelf.searchField];
+    };
     _outlineView = outline;
     _outlineView.dataSource = self;
     _outlineView.delegate   = self;
@@ -201,15 +267,18 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
     _outlineView.autoresizesOutlineColumn = NO;
     _outlineView.target = self;
     _outlineView.doubleAction = @selector(doubleClicked:);
+    [_outlineView setDraggingSourceOperationMask:NSDragOperationCopy forLocal:NO];
 
     NSMenu *rowMenu = [[NSMenu alloc] init];
     NSMenuItem *playItem = [rowMenu addItemWithTitle:NDTr("Play Now")
                                               action:@selector(playNow:)
-                                       keyEquivalent:@""];
+                                       keyEquivalent:@"\r"];
+    playItem.keyEquivalentModifierMask = 0;
     playItem.target = self;
     NSMenuItem *addItem = [rowMenu addItemWithTitle:NDTr("Add to Playlist")
                                              action:@selector(addToPlaylist:)
-                                      keyEquivalent:@""];
+                                      keyEquivalent:@"\r"];
+    addItem.keyEquivalentModifierMask = NSEventModifierFlagShift;
     addItem.target = self;
     NSMenuItem *similarItem = [rowMenu addItemWithTitle:NDTr("Instant Mix")
                                                  action:@selector(playSimilarSelection:)
@@ -452,6 +521,7 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
             self->_reloadNotice = nil;
             self->_statusLabel.stringValue = notice ? notice : summary;
             [self->_outlineView reloadData];
+            [self startPathRestore];
         });
     });
 }
@@ -461,6 +531,7 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
     std::string err;
     navidrome::BrowserNode core = [node coreNode];
     auto kids = navidrome::fetchChildren(NBCBrowserClient(), core, err);
+    navidrome::markOfflineAvailability(kids);
     if (!err.empty()) {
         if (outError)
             *outError = [NSError errorWithDomain:@"Navidrome"
@@ -488,12 +559,16 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
             node.childrenLoaded = YES;
             [node.children removeAllObjects];
             if (err) {
+                NAVIDROME_WARN("UI", "expand " + NDStd(node.displayName) + " failed: " +
+                                         NDStd(err.localizedDescription));
                 [node.children addObject:[NavidromeNode errorNodeWithMessage:
-                    NDTrf("Error: {0}", { NDStd(err.localizedDescription) })]];
+                    NDTrf("Error: {0}. Double-click or press Enter to retry.",
+                          { NDStd(err.localizedDescription) })]];
             } else {
                 [node.children addObjectsFromArray:childNodes];
             }
             [ov reloadItem:node reloadChildren:YES];
+            if (self->_restoreWaiting == node) [self continuePathRestoreUnder:node];
         });
     });
 }
@@ -521,10 +596,12 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
 
     const std::string queryUtf8 = query.UTF8String ?: "";
     if (!navidrome::isSearchQuery(queryUtf8)) {
+        const BOOL wasSearching = _isSearching;
         _isSearching = NO;
         [_filteredNodes removeAllObjects];
         [_outlineView reloadData];
         _statusLabel.stringValue = @"";
+        if (wasSearching) [self startPathRestore];
         return;
     }
 
@@ -535,6 +612,7 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
         std::string err;
         auto nodes = navidrome::searchNodes(NBCBrowserClient(), queryUtf8, err);
+        navidrome::markOfflineAvailability(nodes);
         navidrome::syncBrowserNodesToPlaylists(nodes);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (generation != self->_searchGeneration) return;
@@ -630,7 +708,26 @@ NSNotificationName const NavidromeBrowserSectionsDidChangeNotification =
 }
 
 - (void)commitSelectionFromKeyboard {
+    NSInteger row = _outlineView.selectedRow;
+    if (row >= 0 && [self retryFailedLoadAt:[_outlineView itemAtRow:row]]) return;
     [self addNodesToPlaylist:[self selectedNodes] play:YES closeWhenDone:YES];
+}
+
+static BOOL childrenFailed(NavidromeNode *n) {
+    return n.childrenLoaded && n.children.count == 1 && n.children.firstObject.type == NavidromeNodeTypeError;
+}
+
+- (BOOL)retryFailedLoadAt:(NavidromeNode *)node {
+    if (node.type != NavidromeNodeTypeError) return NO;
+    NavidromeNode *parent = [_outlineView parentForItem:node];
+    if (!parent) return YES;
+    NAVIDROME_LOG("UI", "retrying " + NDStd(parent.displayName));
+    parent.childrenLoaded = NO;
+    [self loadChildrenOfNode:parent inOutlineView:_outlineView];
+    NSInteger parentRow = [_outlineView rowForItem:parent];
+    if (parentRow >= 0)
+        [_outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)parentRow] byExtendingSelection:NO];
+    return YES;
 }
 
 - (void)closeStandaloneWindow {
@@ -860,6 +957,7 @@ static BOOL isArtistSubCategoryNode(NavidromeNode *n) {
     if (row < 0) return;
     NavidromeNode *node = [_outlineView itemAtRow:row];
     if (!node) return;
+    if ([self retryFailedLoadAt:node]) return;
 
     if (node.type == NavidromeNodeTypeSong || node.type == NavidromeNodeTypeRadioStation ||
         node.isAllSongs) {
@@ -913,10 +1011,12 @@ static BOOL isArtistSubCategoryNode(NavidromeNode *n) {
     if (node.type == NavidromeNodeTypeLoading || node.type == NavidromeNodeTypeError) {
         cell.textColor = [NSColor secondaryLabelColor];
         cell.stringValue = [tableColumn.identifier isEqualToString:@"name"] ? node.displayName : @"";
+        cell.toolTip = node.type == NavidromeNodeTypeError ? node.displayName : nil;
         return cell;
     }
 
     cell.textColor = [NSColor labelColor];
+    cell.toolTip = nil;
 
     navidrome::NodeDisplay d = navidrome::nodeDisplay([node coreNode]);
 
@@ -944,6 +1044,87 @@ static BOOL isArtistSubCategoryNode(NavidromeNode *n) {
     }
 
     return cell;
+}
+
+static std::string NBCNodeKey(NavidromeNode *n) {
+    return navidrome::browserNodeKey((int)n.type, (int)n.categoryKind, NBCStr(n.nodeId));
+}
+
+- (void)startPathRestore {
+    _restore.start(navidrome::cfg_browser_last_path.get().c_str());
+    _restoreWaiting = nil;
+    if (_restore.active()) [self continuePathRestoreUnder:nil];
+}
+
+- (void)continuePathRestoreUnder:(NavidromeNode *)parent {
+    _restoreWaiting = nil;
+    if (!_restore.active() || _isSearching) return;
+    NSArray<NavidromeNode *> *children = parent ? parent.children : _rootNodes;
+    NavidromeNode *found = nil;
+    for (NavidromeNode *n in children)
+        if (NBCNodeKey(n) == _restore.nextKey()) { found = n; break; }
+    if (!found) {
+        NAVIDROME_LOG("UI", "restore: saved row not found, stopping");
+        _restore.cancel();
+        return;
+    }
+    if (_restore.advance()) {
+        NSInteger row = [_outlineView rowForItem:found];
+        if (row < 0) return;
+        _restoringSelection = YES;
+        [_outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)row] byExtendingSelection:NO];
+        [_outlineView scrollRowToVisible:row];
+        _restoringSelection = NO;
+        NAVIDROME_LOG("UI", "restore: selected " + NBCStr(found.displayName));
+        return;
+    }
+    if (found.childrenLoaded) {
+        [_outlineView expandItem:found];
+        [self continuePathRestoreUnder:found];
+        return;
+    }
+    _restoreWaiting = found;
+    [_outlineView expandItem:found];
+}
+
+- (void)outlineViewSelectionDidChange:(NSNotification *)notification {
+    if (_restoringSelection || _outlineView.selectedRow < 0) return;
+    _restore.cancel();
+    _restoreWaiting = nil;
+    if (_isSearching) return;
+    std::vector<std::string> keys;
+    for (NavidromeNode *n = [_outlineView itemAtRow:_outlineView.selectedRow]; n; n = [_outlineView parentForItem:n]) {
+        if (!navidrome::browserNodeRestorable((int)n.type)) return;
+        keys.insert(keys.begin(), NBCNodeKey(n));
+    }
+    navidrome::cfg_browser_last_path.set(navidrome::joinBrowserPath(keys).c_str());
+}
+
+- (id<NSPasteboardWriting>)outlineView:(NSOutlineView *)ov pasteboardWriterForItem:(id)item {
+    NavidromeNode *node = item;
+    if (!navidrome::browserNodeRestorable((int)node.type)) return nil;
+    NSArray<NavidromeNode *> *nodes = [ov isRowSelected:[ov rowForItem:node]] ? [self selectedNodes] : @[ node ];
+    if (nodes.firstObject != node) return nil;
+    NavidromeTrackDragProvider *provider = [NavidromeTrackDragProvider new];
+    provider.nodes = nodes;
+    provider.browser = self;
+    NSPasteboardItem *pbItem = [NSPasteboardItem new];
+    NSMutableArray<NSPasteboardType> *types = [NSMutableArray arrayWithObject:@(navidrome::kTrackDragPasteboardType)];
+    if (nodes.count == 1 && node.type == NavidromeNodeTypeSong) [types addObject:NSPasteboardTypeURL];
+    [pbItem setDataProvider:provider forTypes:types];
+    objc_setAssociatedObject(pbItem, @selector(outlineView:pasteboardWriterForItem:), provider,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NAVIDROME_LOG("UI", "drag: started with " + std::to_string(nodes.count) + " node(s)");
+    return pbItem;
+}
+
+- (void)outlineViewItemDidCollapse:(NSNotification *)notification {
+    NavidromeNode *node = notification.userInfo[@"NSObject"];
+    if (!node || !childrenFailed(node) || node.isLoading) return;
+    NAVIDROME_LOG("UI", "collapse: " + NDStd(node.displayName) + " will load again on expand");
+    node.childrenLoaded = NO;
+    [node.children removeAllObjects];
+    [_outlineView reloadItem:node reloadChildren:YES];
 }
 
 - (void)outlineViewItemWillExpand:(NSNotification *)notification {

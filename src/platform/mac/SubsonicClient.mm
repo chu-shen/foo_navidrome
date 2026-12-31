@@ -144,9 +144,7 @@ static NSString *nsstr(const std::string &s) {
 
 - (NSURLSession *)session {
     const navidrome::ProxyConfig proxy = navidrome::currentProxyConfig();
-    std::string key = navidrome::describeProxy(proxy);
-    if (proxy.mode == navidrome::ProxyMode::Custom)
-        key += "|" + proxy.hostPort() + "|" + proxy.username + "|" + proxy.password;
+    const std::string key = navidrome::proxySessionKey(proxy);
     @synchronized(self) {
         if (_session && key == _key) return _session;
         NSURLSessionConfiguration *config = _factory();
@@ -297,6 +295,7 @@ struct MacSettingsProvider : navidrome::ISettingsProvider {
         s.serverUrl     = navidrome::cfg_server_url.get().c_str();
         s.username      = navidrome::cfg_username.get().c_str();
         s.password      = navidrome::cfg_password.get().c_str();
+        s.apiKey        = navidrome::cfg_api_key.get().c_str();
         pfc::string8 salt = navidrome::cfg_salt.get();
         s.salt          = navidrome::effectiveSalt(salt.c_str());
         s.streamFormat  = navidrome::cfg_stream_format.get().c_str();

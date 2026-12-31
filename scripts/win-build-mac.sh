@@ -5,6 +5,8 @@ if [ -z "${BASH_VERSINFO:-}" ] || [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
 fi
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+DEBUG_LOG=0
+[ "${1:-}" = --debug-log ] && DEBUG_LOG=1
 SDKROOT_DEFAULT="$HOME/.local/share/foo_navidrome-sdk"
 SDK_ROOT="${SDK_ROOT:-$SDKROOT_DEFAULT/foobar2000}"
 PFC_ROOT="${PFC_ROOT:-$SDKROOT_DEFAULT/pfc}"
@@ -19,8 +21,8 @@ JOBS="$(sysctl -n hw.ncpu)"
 HELPER="$(dirname "$0")/win-build-mac-cc1.sh"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
-[ -x "$LLVM/clang-cl" ] || fail "clang-cl missing — run setup-mac-toolchain.sh"
-[ -x "$LLD/lld-link" ] || fail "lld-link missing — run setup-mac-toolchain.sh"
+[ -x "$LLVM/clang-cl" ] || fail "clang-cl missing — run make setup"
+[ -x "$LLD/lld-link" ] || fail "lld-link missing — run make setup"
 [ -f "$SDK_ROOT/helpers/foobar2000+atl.h" ] || fail "SDK not at $SDK_ROOT"
 [ -f "$XWIN/crt/include/atlbase.h" ] || fail "xwin SDK (ATL) not at $XWIN"
 [ -f "$WTL/atlapp.h" ] || fail "WTL not at $WTL"
@@ -47,6 +49,7 @@ SYS_INC=(-imsvc "$WTL" -imsvc "$XWIN/crt/include" -imsvc "$XWIN/sdk/include/um"
          -imsvc "$XWIN/sdk/include/shared" -imsvc "$XWIN/sdk/include/ucrt" -imsvc "$XWIN/sdk/include/winrt")
 PROJ_INC=(-I "$REPO/src/platform/win" -I "$REPO" -I "$SDK_ROOT" -I "$SDK_ROOT/.." -I "$PFC_ROOT")
 DEFS=(/DWIN32 /D_WINDOWS /D_USRDLL /DUNICODE /D_UNICODE /DNDEBUG /D_CRT_SECURE_NO_WARNINGS /D_SECURE_ATL=1)
+[ "$DEBUG_LOG" = 1 ] && DEFS+=(/DNAVIDROME_DEBUG_LOG=1)
 CL_COMMON=(--target=x86_64-pc-windows-msvc /c /std:c++20 /utf-8 /EHsc /MT /GR /w "${DEFS[@]}" /FI"$PREFIX_H" "${SYS_INC[@]}" "${PROJ_INC[@]}")
 
 SRCS=()
@@ -81,7 +84,7 @@ echo "==> linking $OUT ..."
 obj_for() {
   local s="$1" key
   key="$(echo "$s" | sed "s#^$REPO/##; s#^$SDK_ROOT/##; s#^$PFC_ROOT/#pfc/#; s#^$LIBPPUI_ROOT/#libPPUI/#; s#/#__#g")"
-  echo "$OBJ/${key%.cpp}.obj"
+  echo "$OBJ/${key%.*}.obj"
 }
 OBJS=(); for s in "${SRCS[@]}"; do OBJS+=("$(obj_for "$s")"); done
 LIBPATHS=("/libpath:$XWIN/crt/lib/x86_64" "/libpath:$XWIN/sdk/lib/um/x86_64" "/libpath:$XWIN/sdk/lib/ucrt/x86_64")

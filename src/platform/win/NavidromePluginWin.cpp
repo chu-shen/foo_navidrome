@@ -8,6 +8,7 @@
 #include "../../core/NavidromeDiagnostics.h"
 #include "../../core/NavidromeGuids.h"
 #include "../../core/NavidromeSettings.h"
+#include "../../../third_party/panels_ui/src/update/updater.h"
 #include "../../core/NavidromeLibraryPlatform.h"
 #include "../../core/LastFm.h"
 #include "../../core/LibraryIndex.h"
@@ -205,6 +206,7 @@ public:
         SetDlgItemText(IDC_URL,  L"http://localhost:4533/");
         SetDlgItemText(IDC_USER, L"");
         SetDlgItemText(IDC_PASS, L"");
+        SetDlgItemText(IDC_APIKEY, L"");
         CheckDlgButton(IDC_SCROBBLE, BST_CHECKED);
         CheckDlgButton(IDC_LYRICS_META, BST_UNCHECKED);
         m_translation.SetCurSel(0);
@@ -234,6 +236,7 @@ public:
         COMMAND_HANDLER_EX(IDC_URL,  EN_CHANGE, OnChanged)
         COMMAND_HANDLER_EX(IDC_USER, EN_CHANGE, OnChanged)
         COMMAND_HANDLER_EX(IDC_PASS, EN_CHANGE, OnChanged)
+        COMMAND_HANDLER_EX(IDC_APIKEY, EN_CHANGE, OnChanged)
         COMMAND_HANDLER_EX(IDC_TEST, BN_CLICKED, OnTest)
         COMMAND_HANDLER_EX(IDC_HEADERS, BN_CLICKED, OnHeaders)
         COMMAND_HANDLER_EX(IDC_SCROBBLE, BN_CLICKED, OnChanged)
@@ -248,6 +251,7 @@ public:
         COMMAND_HANDLER_EX(IDC_RESCAN, BN_CLICKED, OnRescan)
         COMMAND_HANDLER_EX(IDC_DIAG, BN_CLICKED, OnCopyDiagnostics)
         COMMAND_HANDLER_EX(IDC_LOGDIR, BN_CLICKED, OnOpenLogFolder)
+        COMMAND_HANDLER_EX(IDC_UPDATES, BN_CLICKED, OnCheckUpdates)
     END_MSG_MAP()
 
     BOOL OnEraseBkgnd(CDCHandle dc) { navidrome::win::eraseLikeDialog(*this, dc); return TRUE; }
@@ -258,8 +262,8 @@ public:
         const UiScale s(*this);
         const int lineH = lineHeight(*this, uiFont(*this));
         const int pad = s(8);
-        const int creditY = (std::max)(m_minCreditY, static_cast<int>(sz.cy) - pad - 2 * lineH);
-        m_contentH = creditY + 2 * lineH + pad;
+        const int creditY = (std::max)(m_minCreditY, static_cast<int>(sz.cy) - pad - 3 * lineH);
+        m_contentH = creditY + 3 * lineH + pad;
         scrollTo(m_scrollY);
         int y = creditY - m_scrollY;
         for (HWND h : m_credit) {
@@ -352,7 +356,7 @@ public:
     LRESULT OnCtlColorStatic(UINT msg, WPARAM wp, LPARAM lp) {
         LRESULT brush = DefWindowProc(msg, wp, lp);
         const HWND ctrl = reinterpret_cast<HWND>(lp);
-        if (ctrl == m_credit[0] || ctrl == m_credit[1])
+        if (std::find(std::begin(m_credit), std::end(m_credit), ctrl) != std::end(m_credit))
             ::SetTextColor(reinterpret_cast<HDC>(wp), ::GetSysColor(COLOR_GRAYTEXT));
         return brush;
     }
@@ -363,7 +367,7 @@ private:
            IDC_RESCAN=1010, IDC_SCAN_STATUS=1011, IDC_DIAG=1012, IDC_LOGDIR=1013,
            IDC_DIAG_STATUS=1014, IDC_LANGUAGE=1015, IDC_PROFILE=1016, IDC_PROFILE_ADD=1017,
            IDC_PROFILE_REMOVE=1018, IDC_LASTFM_KEY=1019, IDC_VERBOSE=1020, IDC_LYRICS_META=1021, IDC_TRANSLATION=1022,
-           IDC_LIBRARY_PATH=1023 };
+           IDC_LIBRARY_PATH=1023, IDC_UPDATES=1024, IDC_APIKEY=1025 };
 
     static constexpr UINT WM_TEST_RESULT = WM_USER + 200;
     static constexpr UINT WM_SCAN_STATUS = WM_USER + 201;
@@ -392,6 +396,7 @@ private:
         HWND lblUrl  = make(L"STATIC", trw("Server URL:").c_str(),  0);
         HWND lblUser = make(L"STATIC", trw("Username:").c_str(),    0);
         HWND lblPass = make(L"STATIC", trw("Password:").c_str(),    0);
+        HWND lblApiKey = make(L"STATIC", trw("API key:").c_str(),   0);
         HWND lblFmt  = make(L"STATIC", trw("Stream as:").c_str(),   0);
         HWND lblRate = make(L"STATIC", trw("Max bitrate:").c_str(), 0);
         HWND lblLang = make(L"STATIC", trw("Language:").c_str(), 0);
@@ -403,6 +408,10 @@ private:
         HWND url  = make(L"EDIT", L"", editSty, IDC_URL);
         HWND user = make(L"EDIT", L"", editSty, IDC_USER);
         HWND pass = make(L"EDIT", L"", editSty|ES_PASSWORD, IDC_PASS);
+        HWND apikey = make(L"EDIT", L"", editSty|ES_PASSWORD, IDC_APIKEY);
+        HWND apiKeyHint = make(L"STATIC",
+                              trw("Optional. A revocable key from Navidrome 0.65+ (your account › Players), used instead of the user name and password.").c_str(),
+                              SS_LEFT|SS_NOPREFIX);
 
         m_profile.Create(*this, CWindow::rcDefault, nullptr,
             WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST, 0, IDC_PROFILE);
@@ -479,6 +488,7 @@ private:
                             WS_TABSTOP|BS_AUTOCHECKBOX, IDC_VERBOSE);
         HWND diag    = make(L"BUTTON", trw("Copy Diagnostics").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_DIAG);
         HWND logDir  = make(L"BUTTON", trw("Open Log Folder").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_LOGDIR);
+        HWND updates = make(L"BUTTON", trw("Check for updates...").c_str(), WS_TABSTOP|BS_PUSHBUTTON, IDC_UPDATES);
         HWND diagSt  = make(L"STATIC", L"", SS_LEFT|SS_ENDELLIPSIS, IDC_DIAG_STATUS);
 
         const int lineH = lineHeight(*this, f);
@@ -486,7 +496,7 @@ private:
         const int step  = rowH + s(8);
         const int pad = s(8), gap = s(8);
         int labelW = 0;
-        for (HWND l : { lblProf, lblUrl, lblUser, lblPass, lblFmt, lblRate, lblLang, lblLastFm, lblTrans, lblLibPath })
+        for (HWND l : { lblProf, lblUrl, lblUser, lblPass, lblApiKey, lblFmt, lblRate, lblLang, lblLastFm, lblTrans, lblLibPath })
             labelW = (std::max)(labelW, textWidth(l));
         const int x = pad + labelW + gap;
         const int fieldW = s(300), statusW = s(240);
@@ -520,6 +530,14 @@ private:
         label(lblUrl, y);   place(url,  x, y, fieldW, rowH);  y += step;
         label(lblUser, y);  place(user, x, y, fieldW, rowH);  y += step;
         label(lblPass, y);  place(pass, x, y, fieldW, rowH);  y += step;
+        label(lblApiKey, y); place(apikey, x, y, fieldW, rowH); y += rowH + s(4);
+        {
+            CRect pageRect;
+            GetClientRect(&pageRect);
+            const int hintW = (std::max)(s(300), pageRect.Width() - x - pad);
+            place(apiKeyHint, x, y, hintW, lineH * 2);
+        }
+        y += lineH * 2 + s(8);
         buttonWithStatus(test, status, y);                    y += step;
         place(hdr, x, y, fitWidth(hdr, s, 24, 100), rowH);    y += step;
         place(scr, x, y, fitWidth(scr, s, 24), rowH);         y += rowH + s(4);
@@ -555,11 +573,14 @@ private:
             place(diag, x, y, diagW, rowH);
             const int logW = fitWidth(logDir, s, 24, 100);
             place(logDir, x + diagW + gap, y, logW, rowH);
-            place(diagSt, x + diagW + gap + logW + gap, y + (rowH - lineH) / 2, statusW, lineH);
+            const int updW = fitWidth(updates, s, 24, 100);
+            place(updates, x + diagW + gap + logW + gap, y, updW, rowH);
+            place(diagSt, x + diagW + gap + logW + gap + updW + gap, y + (rowH - lineH) / 2, statusW, lineH);
         }
 
         m_credit[0] = make(L"STATIC", trw(navidrome::kPrefsAuthorLine).c_str(), SS_LEFT|SS_NOPREFIX);
-        m_credit[1] = make(L"STATIC", pfc::stringcvt::string_wide_from_utf8(navidrome::kSourceCodeUrl), SS_LEFT|SS_NOPREFIX);
+        m_credit[1] = make(L"STATIC", u8ToWide(navidrome::prefsVersionLine(navidrome::componentVersion())).c_str(), SS_LEFT|SS_NOPREFIX);
+        m_credit[2] = make(L"STATIC", pfc::stringcvt::string_wide_from_utf8(navidrome::kSourceCodeUrl), SS_LEFT|SS_NOPREFIX);
         m_minCreditY = y + step + s(4);
 
         loadSettings();
@@ -640,6 +661,7 @@ private:
         SetDlgItemText(IDC_URL,  pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_server_url.get().c_str()));
         SetDlgItemText(IDC_USER, pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_username.get().c_str()));
         SetDlgItemText(IDC_PASS, pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_password.get().c_str()));
+        SetDlgItemText(IDC_APIKEY, pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_api_key.get().c_str()));
         CheckDlgButton(IDC_SCROBBLE, navidrome::cfg_scrobble.get() ? BST_CHECKED : BST_UNCHECKED);
         CheckDlgButton(IDC_LYRICS_META, navidrome::cfg_lyrics_metadata.get() ? BST_CHECKED : BST_UNCHECKED);
         m_translation.SetCurSel(static_cast<int>(navidrome::lyricsTranslationLayoutFromInt(navidrome::cfg_lyrics_translation_layout.get())));
@@ -662,6 +684,16 @@ private:
 
         m_language.SetCurSel(navidrome::i18n::languageOptionIndex(navidrome::cfg_ui_language.get().c_str()));
         SetDlgItemText(IDC_LASTFM_KEY, pfc::stringcvt::string_wide_from_utf8(navidrome::cfg_lastfm_api_key.get().c_str()));
+        updateCredentialFieldState();
+    }
+
+    void updateCredentialFieldState() {
+        wchar_t buf[1024] = {};
+        GetDlgItemText(IDC_APIKEY, buf, 1024);
+        const bool hasKey = !navidrome::lastfm::trimSpaces(
+            pfc::stringcvt::string_utf8_from_wide(buf).get_ptr()).empty();
+        ::EnableWindow(GetDlgItem(IDC_USER), !hasKey);
+        ::EnableWindow(GetDlgItem(IDC_PASS), !hasKey);
     }
 
     void saveSettings() {
@@ -673,6 +705,7 @@ private:
         navidrome::cfg_server_url.set(getText(IDC_URL).c_str());
         navidrome::cfg_username.set(getText(IDC_USER).c_str());
         navidrome::cfg_password.set(getText(IDC_PASS).c_str());
+        navidrome::cfg_api_key.set(navidrome::lastfm::trimSpaces(getText(IDC_APIKEY)).c_str());
         navidrome::cfg_scrobble.set(IsDlgButtonChecked(IDC_SCROBBLE) == BST_CHECKED);
         navidrome::cfg_lyrics_metadata.set(IsDlgButtonChecked(IDC_LYRICS_META) == BST_CHECKED);
         const int ti = m_translation.GetCurSel();
@@ -712,7 +745,7 @@ private:
         }
     }
 
-    void OnChanged(UINT, int, HWND) { m_changed = true; notifyCb(); }
+    void OnChanged(UINT, int, HWND) { m_changed = true; updateCredentialFieldState(); notifyCb(); }
     void notifyCb() { if (m_cb.is_valid()) m_cb->on_state_changed(); }
 
     void OnTest(UINT, int, HWND) {
@@ -777,6 +810,8 @@ private:
         return ok;
     }
 
+    void OnCheckUpdates(UINT, int, HWND) { pui::update::check_now(true); }
+
     void OnOpenLogFolder(UINT, int, HWND) {
         const std::string path = navidrome::componentLogPath();
         if (path.empty()) { SetDlgItemText(IDC_DIAG_STATUS, trw("No log file yet").c_str()); return; }
@@ -820,7 +855,7 @@ private:
     }
 
     CComboBox m_format, m_bitrate, m_language, m_profile, m_translation, m_libraryPath;
-    HWND m_credit[2] = {};
+    HWND m_credit[3] = {};
     CFont m_sectionFont;
     int  m_minCreditY = 0;
     int  m_contentH = 0;

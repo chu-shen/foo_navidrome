@@ -84,14 +84,18 @@ std::string SubsonicCore::generateToken(const std::string& password, const std::
 
 bool SubsonicCore::isConfigured() const {
     const SubsonicSettings s = m_settings.load();
-    return !s.serverUrl.empty() && !s.username.empty() && !s.password.empty();
+    if (s.serverUrl.empty()) return false;
+    if (!s.apiKey.empty()) return true;
+    return !s.username.empty() && !s.password.empty();
 }
 
 std::string SubsonicCore::authParams() const {
     const SubsonicSettings s = m_settings.load();
+    const std::string common = "&v=1.16.1&c=foo_navidrome&f=json";
+    if (!s.apiKey.empty())
+        return "apiKey=" + enc(s.apiKey) + common;
     const std::string token = md5Hex(s.password + s.salt);
-    return "u=" + enc(s.username) + "&t=" + token + "&s=" + s.salt +
-           "&v=1.16.1&c=foo_navidrome&f=json";
+    return "u=" + enc(s.username) + "&t=" + token + "&s=" + s.salt + common;
 }
 
 std::string SubsonicCore::buildURL(const std::string& endpoint, const std::string& extra) const {
@@ -232,6 +236,16 @@ bool SubsonicCore::capabilities(ServerInfo& out) {
     }
     std::string err;
     return serverInfo(out, err);
+}
+
+bool SubsonicCore::tokenInfo(std::string& outUsername, std::string& outError) {
+    outUsername.clear();
+    std::string body = httpGet(buildURL("tokenInfo.view"), outError);
+    if (body.empty()) return false;
+    json::Value inner = checkResponse(body, outError);
+    if (inner.isNull()) return false;
+    outUsername = inner["tokenInfo"]["username"].asString();
+    return true;
 }
 
 std::vector<MusicFolder> SubsonicCore::getMusicFolders(std::string& outError) {
@@ -551,6 +565,32 @@ std::vector<Song> SubsonicCore::getSimilarSongs(const std::string& itemId, int c
     for (auto* s : root["similarSongs2"]["song"].items())
         result.push_back(parseSong(*s));
     return result;
+}
+
+std::vector<Song> SubsonicCore::getSonicSimilarTracks(const std::string& songId, int count,
+                                                      std::string& outError) {
+    if (songId.empty()) return {};
+    std::string body = httpGet(
+        buildURL("getSonicSimilarTracks.view", "id=" + enc(songId) + "&count=" + std::to_string(count)),
+        outError);
+    if (body.empty()) return {};
+    auto root = checkResponse(body, outError);
+    if (root.isNull()) return {};
+    return parseSonicMatchSongs(root);
+}
+
+std::vector<Song> SubsonicCore::findSonicPath(const std::string& startSongId,
+                                              const std::string& endSongId, int count,
+                                              std::string& outError) {
+    if (startSongId.empty() || endSongId.empty()) return {};
+    std::string body = httpGet(
+        buildURL("findSonicPath.view", "startSongId=" + enc(startSongId) +
+                 "&endSongId=" + enc(endSongId) + "&count=" + std::to_string(count)),
+        outError);
+    if (body.empty()) return {};
+    auto root = checkResponse(body, outError);
+    if (root.isNull()) return {};
+    return parseSonicMatchSongs(root);
 }
 
 ArtistInfo SubsonicCore::getArtistInfo(const std::string& artistId, std::string& outError) {
@@ -1136,6 +1176,18 @@ bool SubsonicCore::scrobble(const std::string& songId, bool submission, std::str
     if (songId.empty()) return false;
     std::string params = "id=" + enc(songId) + "&submission=" + (submission ? "true" : "false");
     std::string body = httpGet(buildURL("scrobble.view", params), outError);
+    if (body.empty()) return false;
+    return !checkResponse(body, outError).isNull();
+}
+
+bool SubsonicCore::reportPlayback(const std::string& songId, std::int64_t positionMs, const char* state,
+                                  bool ignoreScrobble, std::string& outError) {
+    if (songId.empty() || !state) return false;
+    if (positionMs < 0) positionMs = 0;
+    std::string params = "mediaId=" + enc(songId) + "&mediaType=song&positionMs=" +
+                         std::to_string(positionMs) + "&state=" + state;
+    if (ignoreScrobble) params += "&ignoreScrobble=true";
+    std::string body = httpGet(buildURL("reportPlayback.view", params), outError);
     if (body.empty()) return false;
     return !checkResponse(body, outError).isNull();
 }

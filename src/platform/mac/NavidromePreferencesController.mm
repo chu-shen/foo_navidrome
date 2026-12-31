@@ -8,6 +8,7 @@
 #include "../../core/NavidromeSettings.h"
 #include "../../core/NavidromeLibraryPlatform.h"
 #include "../../core/LastFm.h"
+#include "../../../third_party/panels_ui/src/update/updater.h"
 #include "../../core/LibraryIndex.h"
 
 static NSArray<NSArray *> *NavidromeStreamFormats(void) {
@@ -153,6 +154,7 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
 @property (nonatomic, strong) NSTextField        *serverField;
 @property (nonatomic, strong) NSTextField        *usernameField;
 @property (nonatomic, strong) NSSecureTextField  *passwordField;
+@property (nonatomic, strong) NSSecureTextField  *apiKeyField;
 @property (nonatomic, strong) NSTextField        *statusLabel;
 @property (nonatomic, strong) NSButton           *testButton;
 @property (nonatomic, strong) NSButton           *headersButton;
@@ -210,10 +212,18 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
     NSTextField *lServer   = makeLabel(NDTr("Server URL:"));
     NSTextField *lUser     = makeLabel(NDTr("Username:"));
     NSTextField *lPassword = makeLabel(NDTr("Password:"));
+    NSTextField *lApiKey   = makeLabel(NDTr("API key:"));
 
     _serverField   = makeField(@"http://localhost:4533/");
     _usernameField = makeField(@"admin");
     _passwordField = makeSecure(@"••••••");
+    _apiKeyField   = makeSecure(@"");
+
+    NSTextField *apiKeyHint = [NSTextField labelWithString:NDTr("Optional. A revocable key from Navidrome 0.65+ (your account › Players), used instead of the user name and password.")];
+    apiKeyHint.translatesAutoresizingMaskIntoConstraints = NO;
+    apiKeyHint.textColor = [NSColor secondaryLabelColor];
+    apiKeyHint.font = [NSFont systemFontOfSize:11];
+    [root addSubview:apiKeyHint];
 
     _profilePopup = [[NSPopUpButton alloc] init];
     _profilePopup.translatesAutoresizingMaskIntoConstraints = NO;
@@ -397,7 +407,13 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
     _logFolderButton.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:_logFolderButton];
 
-    for (NSButton *b in @[ _rescanButton, _diagButton, _logFolderButton ])
+    NSButton *updatesButton = [NSButton buttonWithTitle:NDTr("Check for updates...")
+                                                 target:self
+                                                 action:@selector(checkForUpdates:)];
+    updatesButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:updatesButton];
+
+    for (NSButton *b in @[ _rescanButton, _diagButton, _logFolderButton, updatesButton ])
         [b setContentHuggingPriority:NSLayoutPriorityDefaultHigh
                       forOrientation:NSLayoutConstraintOrientationHorizontal];
 
@@ -417,7 +433,8 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
     [root addSubview:_statusLabel];
 
     NSTextField *creditLabel = [NSTextField labelWithString:
-        [NSString stringWithFormat:@"%@\n%s", NDTr(navidrome::kPrefsAuthorLine), navidrome::kSourceCodeUrl]];
+        [NSString stringWithFormat:@"%@\n%s\n%s", NDTr(navidrome::kPrefsAuthorLine),
+            navidrome::prefsVersionLine(navidrome::componentVersion()).c_str(), navidrome::kSourceCodeUrl]];
     creditLabel.translatesAutoresizingMaskIntoConstraints = NO;
     creditLabel.textColor = [NSColor tertiaryLabelColor];
     creditLabel.font = [NSFont systemFontOfSize:10];
@@ -478,7 +495,21 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
         [_passwordField.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-pad],
         [_passwordField.heightAnchor constraintEqualToConstant:fieldH],
 
-        [_testButton.topAnchor constraintEqualToAnchor:_passwordField.bottomAnchor constant:vGap * 1.5],
+        [lApiKey.topAnchor constraintEqualToAnchor:_passwordField.bottomAnchor constant:vGap],
+        [lApiKey.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:pad],
+        [lApiKey.widthAnchor constraintEqualToConstant:labelW],
+        [lApiKey.centerYAnchor constraintEqualToAnchor:_apiKeyField.centerYAnchor],
+
+        [_apiKeyField.topAnchor constraintEqualToAnchor:_passwordField.bottomAnchor constant:vGap],
+        [_apiKeyField.leadingAnchor constraintEqualToAnchor:lApiKey.trailingAnchor constant:8],
+        [_apiKeyField.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-pad],
+        [_apiKeyField.heightAnchor constraintEqualToConstant:fieldH],
+
+        [apiKeyHint.topAnchor constraintEqualToAnchor:_apiKeyField.bottomAnchor constant:4],
+        [apiKeyHint.leadingAnchor constraintEqualToAnchor:_apiKeyField.leadingAnchor constant:2],
+        [apiKeyHint.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor constant:-pad],
+
+        [_testButton.topAnchor constraintEqualToAnchor:apiKeyHint.bottomAnchor constant:vGap * 1.5],
         [_testButton.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:pad + labelW + 8],
 
         [_statusLabel.centerYAnchor constraintEqualToAnchor:_testButton.centerYAnchor],
@@ -577,7 +608,9 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
         [_logFolderButton.centerYAnchor constraintEqualToAnchor:_diagButton.centerYAnchor],
         [_logFolderButton.leadingAnchor constraintEqualToAnchor:_diagButton.trailingAnchor constant:8],
         [_diagStatusLabel.centerYAnchor constraintEqualToAnchor:_diagButton.centerYAnchor],
-        [_diagStatusLabel.leadingAnchor constraintEqualToAnchor:_logFolderButton.trailingAnchor constant:10],
+        [updatesButton.centerYAnchor constraintEqualToAnchor:_diagButton.centerYAnchor],
+        [updatesButton.leadingAnchor constraintEqualToAnchor:_logFolderButton.trailingAnchor constant:8],
+        [_diagStatusLabel.leadingAnchor constraintEqualToAnchor:updatesButton.trailingAnchor constant:10],
         [_diagStatusLabel.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-pad],
 
         [creditLabel.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:pad],
@@ -597,6 +630,10 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
                                              selector:@selector(fieldChanged:)
                                                  name:NSControlTextDidChangeNotification
                                                object:_passwordField];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(fieldChanged:)
+                                                 name:NSControlTextDidChangeNotification
+                                               object:_apiKeyField];
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(lastFmKeyChanged:)
                                                  name:NSControlTextDidChangeNotification
@@ -678,6 +715,7 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
     _serverField.stringValue   = [NSString stringWithUTF8String:navidrome::cfg_server_url.get().c_str()];
     _usernameField.stringValue = [NSString stringWithUTF8String:navidrome::cfg_username.get().c_str()];
     _passwordField.stringValue = [NSString stringWithUTF8String:navidrome::cfg_password.get().c_str()];
+    _apiKeyField.stringValue   = [NSString stringWithUTF8String:navidrome::cfg_api_key.get().c_str()];
     _scrobbleCheckbox.state    = navidrome::cfg_scrobble.get() ? NSControlStateValueOn
                                                                : NSControlStateValueOff;
     _lyricsMetadataCheckbox.state = navidrome::cfg_lyrics_metadata.get() ? NSControlStateValueOn
@@ -703,6 +741,13 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
 
     [_languagePopup selectItemAtIndex:navidrome::i18n::languageOptionIndex(navidrome::cfg_ui_language.get().c_str())];
     _lastFmKeyField.stringValue = [NSString stringWithUTF8String:navidrome::cfg_lastfm_api_key.get().c_str()];
+    [self updateCredentialFieldState];
+}
+
+- (void)updateCredentialFieldState {
+    const bool hasKey = !navidrome::lastfm::trimSpaces([_apiKeyField.stringValue UTF8String] ?: "").empty();
+    _usernameField.enabled = !hasKey;
+    _passwordField.enabled = !hasKey;
 }
 
 - (void)lastFmKeyChanged:(NSNotification *)note {
@@ -761,12 +806,14 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
 
 - (void)fieldChanged:(NSNotification *)note {
     [self saveSettings];
+    [self updateCredentialFieldState];
 }
 
 - (void)saveSettings {
     navidrome::cfg_server_url.set([_serverField.stringValue UTF8String] ?: "");
     navidrome::cfg_username.set  ([_usernameField.stringValue UTF8String] ?: "");
     navidrome::cfg_password.set  ([_passwordField.stringValue UTF8String] ?: "");
+    navidrome::cfg_api_key.set   (navidrome::lastfm::trimSpaces([_apiKeyField.stringValue UTF8String] ?: "").c_str());
     [[SubsonicClient sharedClient] refreshMusicFolders];
 }
 
@@ -835,6 +882,10 @@ static NavidromeHeadersEditor *gHeadersEditor = nil;
                                                     : NDTr("Couldn't copy the diagnostics");
         });
     });
+}
+
+- (IBAction)checkForUpdates:(id)sender {
+    pui::update::check_now(true);
 }
 
 - (IBAction)showLogInFinder:(id)sender {
